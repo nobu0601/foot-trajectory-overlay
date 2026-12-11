@@ -89,6 +89,8 @@ MOT17 の短い区間による構成選択である。別解像度や視点、�
 
 ## 指定候補の実行範囲
 
+下表は初回比較時の実行範囲。原著 TrackTrack の関連付け、Co-DETR、McByte などの後続計測は [追加候補の実測](expanded-model-benchmark.md) に記録した。
+
 | 構成 | この検証での扱い |
 | --- | --- |
 | RF-DETR Large、YOLO26x | 公開重みを使う検出器として比較。YOLO26x は確認時点で配布されている Ultralytics の大型検出モデル。[RF-DETR](https://github.com/roboflow/rf-detr) · [YOLO26](https://docs.ultralytics.com/models/yolo26/) |
@@ -97,7 +99,7 @@ MOT17 の短い区間による構成選択である。別解像度や視点、�
 | InternImage-H | 実推論未実施。CB-InternImage-H の検出器は DCNv3 を使い、公開値に対応する 2.18B モデルの FP32 パラメータだけで約 8.1 GiB を要する。[公式検出モデル表](https://github.com/OpenGVLab/InternImage#object-detection) |
 | Co-DETR | 実推論未実施。公式が検証した Python 3.7.11、PyTorch 1.11、CUDA 11.3 と対応する MMCV の独立環境が必要。[公式導入手順](https://github.com/Sense-X/Co-DETR#install) |
 | DualTemporalMOT | 実推論未実施。公式の PyTorch 2.0／CUDA 11.8 用演算と個別の追跡重みが必要。[公式実装](https://github.com/altkddhfcjs/DualTemporalMOT) |
-| FDTA | 実推論未実施。PyTorch 2.4、Deformable Attention のCUDA演算と、選んだ設定に対応する深度入力の準備が必要。[公式実装](https://github.com/Spongebobbbbbbbb/FDTA) |
+| FDTA | 実推論未実施。公式環境は PyTorch 2.4 と Deformable Attention のCUDA演算を指定する。外部の深度マップは学習時の教師データで、公式の推論器は RGB 画像を入力する。[公式実装](https://github.com/Spongebobbbbbbbb/FDTA) |
 | CAMELTrack | 実推論未実施。公式追跡重みに加え、TrackLab、ReID、選んだ設定に応じた検出器・姿勢モデルの重みが必要。[公式依存関係](https://github.com/TrackingLaboratory/CAMELTrack/blob/HEAD/pyproject.toml) |
 | McByte | 実推論未実施。検出器、SAM、マスク伝搬の Cutie を含む環境と対応重みが必要。[公式実装](https://github.com/tstanczyk95/McByte) |
 

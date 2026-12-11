@@ -1,6 +1,6 @@
 # 人物検出・追跡モデルの調査
 
-2026年12月調査。公式論文・実装・モデルカード・MOTChallenge 公開結果を照合した。表の「公開」は公式配布先を確認したことを示す。SHA-256 を採取して実際に読み込んだ重みは RF-DETR Large、YOLO26x、YOLO26n-cls、MOTIP DanceTrack。
+2026年12月調査。公式論文・実装・モデルカード・MOTChallenge 公開結果を照合した。表の「公開」は公式配布先を確認したことを示す。初回検証では RF-DETR Large、YOLO26x、YOLO26n-cls、MOTIP DanceTrack の重みを取得し、SHA-256 を記録して読み込んだ。後続の実推論と使用した重みは [追加候補の実測](expanded-model-benchmark.md) を参照。
 
 ## 人物検出
 
@@ -46,7 +46,7 @@ HOTA、IDF1、MOTA は百分率、IDSW は件数。MOTChallenge の private dete
 | --- | --- | --- |
 | DualTemporalMOT | コード MIT。公式 Google Drive に encoder と追跡重みの参照あり。PyTorch 2.0、CUDA 11.8 とカスタム演算 | 混雑時の時間文脈の候補。対象動画を公式データ形式に変換する必要がある。[公式実装](https://github.com/altkddhfcjs/DualTemporalMOT) |
 | TrackTrack | コード MIT。複数段の YOLOX と FastReID。公式 README の実行手順に一括配布済みパイプライン重みは記載されていない | MOT17/20 の混雑に強い候補。Python 3.8、PyTorch 1.13 の独立環境と各段の調達が先決。[公式実装・論文](https://github.com/kamkyu94/TrackTrack) |
-| FDTA | コード MIT。学習済み追跡重み公開。Deformable DETR と深度系モデルを含む構成。README の GPU メモリ値は学習向け | 遮蔽の強い動画に適性を検証する余地がある。RGB 固定カメラの推論時に必要なモデル・深度ファイルの準備を確認する。[公式実装](https://github.com/Spongebobbbbbbbb/FDTA) · [重み](https://huggingface.co/Spongebobbbbbbbb/FDTA) |
+| FDTA | コード MIT。学習済み追跡重み公開。Deformable DETR と学習済みの深度推定ヘッドを含む。外部深度マップは学習用で、公式の推論器は RGB を入力する | 遮蔽の強い動画に適性を検証する余地がある。公開重みは DanceTrack と SportsMOT 用。README の GPU メモリ値は学習向け。[公式実装](https://github.com/Spongebobbbbbbbb/FDTA) · [重み](https://huggingface.co/Spongebobbbbbbbb/FDTA) |
 | CAMELTrack | コード Apache-2.0。関連付けの重み公開。TrackLab と検出・姿勢・外観モデルを同じ環境に揃える | 同一画角内での外観と姿勢の併用が候補。姿勢・人物サイズによる精度差を要評価。[公式実装](https://github.com/TrackingLaboratory/CAMELTrack) |
 | McByte / McByte++ | McByte は MIT、McByte++ は Apache-2.0。外部検出器・SAM・Cutie 等の公開重みを使用。保持するマスクに応じて GPU メモリが増える | マスク伝搬による遮蔽補助の候補。最新の McByte++ は長期遮蔽での外観と全系列の結合を試せる。[McByte 論文](https://arxiv.org/abs/2506.01373) · [McByte++ 論文・実装](https://github.com/tstanczyk95/McBytePlusPlus) |
 | BoT-SORT / ByteTrack | 原著とも MIT。採用実装 Ultralytics は AGPL-3.0。ByteTrack の関連付けに学習済み重みは不要。BoT-SORT の既定外観重みは同梱手順の YOLO26n-cls | BoT-SORT は固定カメラ向けに GMC を無効にし、外観を併用する。低信頼検出も利用する ByteTrack を対照とする。[BoT-SORT](https://arxiv.org/abs/2206.14651) · [ByteTrack](https://arxiv.org/abs/2110.06864) · [Ultralytics](https://github.com/ultralytics/ultralytics) |
