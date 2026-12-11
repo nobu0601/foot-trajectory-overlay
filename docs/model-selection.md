@@ -9,7 +9,7 @@
 | MMPedestron (ECCV 2024) | CrowdHuman 人物 AP 97.1、MR 30.8、JI 88.0。COCO-Persons val AP 71.1（微調整版） | CrowdHuman、COCO、マルチモーダル版の重みリンクあり。研究・非商用条件の独自ライセンス | 人物・混雑向けの候補。公式手順は CUDA 10.1 と改変 MMDetection。固定 RGB カメラには RGB 単独設定が必要。[論文](https://arxiv.org/html/2407.10125v1#S5.T2) · [公式実装と配布条件](https://github.com/BubblyYi/MMPedestron) |
 | CB-InternImage-H + DINO (CVPR 2023) | COCO test-dev 全クラス AP 65.0、TTA 65.4。2.18B パラメータ、Objects365 事前学習 | 検出設定・チェックポイント公開。実装は MIT | MMDetection、DCNv3 カスタム演算、TTA の計算・メモリが必要。小さい人物への効果はカメラ別に評価。[公式実装とモデル表](https://github.com/OpenGVLab/InternImage#object-detection) |
 | Co-DETR / Co-DINO (ICCV 2023) | O365→COCO Swin-L の COCO val 全クラス AP 64.1、test-dev 64.8 | 設定・重み公開。実装は MIT | 公式 MMDetection フォーク・MMCV/CUDA 演算が必要。高解像度の候補。人物固有のカメラ評価が必要。[論文](https://openaccess.thecvf.com/content/ICCV2023/html/Zong_DETRs_with_Collaborative_Hybrid_Assignments_Training_ICCV_2023_paper.html) · [公式モデル表](https://github.com/Sense-X/Co-DETR) |
-| RF-DETR Large 2026 | 著者の COCO 2017 val 全クラス AP 56.5（704 px）。同表の YOLO26x は 56.9 | Large 検出重み・実装は Apache-2.0。XL / 2XL 検出は別配布、PML 1.0 | 標準 PyTorch。ローカルチェックポイントから事前学習バックボーン込みで復元できる。固定カメラのベース構成に採用。[論文](https://arxiv.org/abs/2511.09554) · [公式比較表とライセンス](https://github.com/roboflow/rf-detr) |
+| RF-DETR Large 2026 | 著者の COCO 2017 val 全クラス AP 56.5（704 px）。同表の YOLO26x は 56.9 | Large 検出重み・実装は Apache-2.0。XL / 2XL 検出は別配布、PML 1.0 | 標準 PyTorch。ローカルチェックポイントから事前学習バックボーン込みで復元できる。固定カメラでの比較基準として採用。[論文](https://arxiv.org/abs/2511.09554) · [公式比較表とライセンス](https://github.com/roboflow/rf-detr) |
 | Ultralytics YOLO26x | 公式 COCO val 全クラス AP 57.5（640 px、外部 NMS）、56.9（NMS-free） | 重み・実装は AGPL-3.0。YOLO27l の 60.5 は公開予備値で、確認時点で未リリース | 標準 PyTorch。検出小物体向けに設定は 1280 px。高速化を優先しないため既定構成では外部 NMS を選択。[公式 YOLO26](https://docs.ultralytics.com/models/yolo26/) · [公式 YOLO27 公開状況](https://docs.ultralytics.com/models/yolo27/) |
 | LW-DETR-X | RF-DETR 著者の COCO 2017 val 全クラス AP 56.1（640 px） | 公開重み、実装は Apache-2.0 | 標準 PyTorch 系。導入優先順位は RF-DETR の後。[公式実装](https://github.com/Atten4Vis/LW-DETR) · [COCO 比較表](https://github.com/roboflow/rf-detr) |
 
@@ -54,7 +54,7 @@ HOTA、IDF1、MOTA は百分率、IDSW は件数。MOTChallenge の private dete
 
 ## 選定と検証範囲
 
-- 検出器の第一候補は RF-DETR Large、比較候補は YOLO26x。関連付けは BoT-SORT＋ローカル外観特徴を第一候補とした。公式 BoT-SORT-ReID の表は元実装・人物 ReID 専用重みでの成績であり、ここで採用した分類バックボーンの精度は対象動画で別途評価する。
+- 初期調査では RF-DETR Large と YOLO26x を優先候補とした。後続の固定カメラ実測に基づく推奨構成は YOLO26x 1280 px＋BoT-SORT＋ローカル外観特徴。公式 BoT-SORT-ReID の表は元実装・人物 ReID 専用重みでの成績であり、分類バックボーン付き実装の成績は [固定カメラ実測](fixed-camera-benchmark.md) に記載した。
 - End-to-End は実際に公開重みを取得し、オフライン導入・動画推論まで成立した MOTIP を採用した。公式のより高い報告値を持つ候補は、GPU 演算、モデル一式、同一カメラでの比較が揃った時点で追加検討できる。
 - GPU メモリは公式資料に横並びで比較できる推論実測がない。Batch 1 の導入目安は RF-DETR Large / YOLO26x を 12 GiB 以上から、MOTIP 参照演算を 16 GiB 以上から。InternImage-H 2.18B の重みだけでも FP32 で約 8.1 GiB を占めるため、32 GiB 以上を初回プロファイリングの起点とする。その他の候補の推論メモリは未測定。
 - 本番判定では同一の固定カメラから、遠景・遮蔽・交差・画面端退出のある正解付き区間を抽出する。検出器比較時は追跡器と閾値、追跡器比較時は検出器を固定し、HOTA／IDF1 と IDSW を中心に判定する。地面座標が必要なら足元正解との画素誤差も別で計測する。

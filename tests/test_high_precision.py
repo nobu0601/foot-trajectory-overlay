@@ -18,7 +18,7 @@ if sys.platform != "linux":
     pytest.skip("high precision requires Linux", allow_module_level=True)
 
 from foot_overlay.high_precision import pipeline  # noqa: E402
-from foot_overlay.high_precision.adapters import Detection, Observation  # noqa: E402
+from foot_overlay.high_precision.adapters import Detection, Observation, build_tracker  # noqa: E402
 from foot_overlay.high_precision.compare import score  # noqa: E402
 from foot_overlay.high_precision.config import Model, Settings, load_settings  # noqa: E402
 from foot_overlay.high_precision.video import VideoFrame, VideoInfo, read_video, write_video  # noqa: E402
@@ -170,3 +170,26 @@ def test_millisecond_container_retains_fractional_cfr(tmp_path: Path, offline_st
     with read_video(result / "tracked_video.mp4") as (actual, frames):
         assert actual.rate == rate
         assert [row.pts * actual.time_base for row in frames] == [n / rate for n in range(8)]
+
+
+@pytest.mark.parametrize("backend", ("tracktrack", "ocsort", "deepocsort"))
+def test_new_associations_keep_real_detection_geometry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                       backend: str) -> None:
+    monkeypatch.setenv("YOLO_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("YOLO_OFFLINE", "true")
+    monkeypatch.setenv("YOLO_AUTOINSTALL", "false")
+    pytest.importorskip("ultralytics")
+    tracker = build_tracker(Model(backend, {}, {}), "cpu", 30.0)
+    frame = np.zeros((100, 150, 3), dtype=np.uint8)
+    tracks = {}
+    for index in range(4):
+        x = float(10 + index)
+        detections = [
+            Detection((100.0, 10.0, 120.0, 50.0), 0.02),
+            Detection((x, 15.0, x + 22, 60.0), 0.91),
+        ]
+        output = tracker.update(frame, detections)
+        assert len(output) == 1
+        assert output[0].box == detections[1].box
+        tracks[output[0].identity] = index
+    assert len(tracks) == 1

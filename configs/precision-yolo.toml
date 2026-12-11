@@ -1,3 +1,4 @@
+# Recommended from the shared MOT17 fixed-camera windows in docs/fixed-camera-benchmark.md.
 device = "cuda:0"
 
 [detector]

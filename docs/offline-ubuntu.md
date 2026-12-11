@@ -36,11 +36,11 @@ source ~/foot-precision-venv/bin/activate
 export PYTHONDONTWRITEBYTECODE=1
 
 nvidia-smi
-bash scripts/check_environment.sh --config configs/precision-rfdetr.toml
-bash scripts/smoke_test.sh configs/precision-rfdetr.toml /videos/person-short.mp4 /results/smoke
+bash scripts/check_environment.sh --config configs/precision-yolo.toml
+bash scripts/smoke_test.sh configs/precision-yolo.toml /videos/person-short.mp4 /results/smoke
 ```
 
-venv のパスは利用者が書き込める場所を選ぶ。CPU で確認する場合は最後の2コマンドに `--device cpu` を加える。スモークテストは人物の足元が画面内にはっきり映る数秒の動画を使い、追跡件数、8ファイル、既存セッション互換、解像度・FPS・表示時刻・フレーム数を検証する。CUDA 使用時は同じ短尺動画で MOTIP と YOLO も検証し、ピークメモリと選定対象のカメラ映像を確認する。
+venv のパスは利用者が書き込める場所を選ぶ。CPU で確認する場合は最後の2コマンドに `--device cpu` を加える。スモークテストは人物の足元が画面内にはっきり映る数秒の動画を使い、追跡件数、8ファイル、既存セッション互換、解像度・FPS・表示時刻・フレーム数を検証する。CUDA 使用時は同じ短尺動画で利用予定の RF-DETR や MOTIP も検証し、ピークメモリと選定対象のカメラ映像を確認する。
 
 高精度 CLI はモデルのロード前に Linux seccomp を適用し、IP ソケット作成を子プロセスを含め制限する。重みはローカルファイルが必須で、Ultralytics 自動導入・HF アクセスも環境変数で無効化する。導入スクリプトは全ファイルの SHA-256 を照合し、pip を `--no-index` で実行する。TOML、モデル・重み、バンドルは信頼できる取得元から用意する。
 

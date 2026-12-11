@@ -158,30 +158,41 @@ class MMDetection:
 class Association:
     def __init__(self, model: Model, device: str, fps: float):
         from ultralytics.engine.results import Boxes
-        from ultralytics.trackers.bot_sort import BOTSORT
-        from ultralytics.trackers.byte_tracker import BYTETracker
+        from ultralytics.trackers.track import TRACKER_MAP
 
         disable_ultralytics_sync()
         defaults = {"track_high_thresh": 0.25, "track_low_thresh": 0.05, "new_track_thresh": 0.35,
                     "buffer_sec": 2.0, "match_thresh": 0.8, "fuse_score": True}
-        is_bot = model.backend == "botsort"
-        if is_bot:
-            defaults.update(gmc_method="none", proximity_thresh=0.3, appearance_thresh=0.75)
+        uses_appearance = model.backend in {"botsort", "tracktrack", "deepocsort"}
+        if uses_appearance:
+            defaults["gmc_method"] = "none"
+        if model.backend in {"botsort", "deepocsort"}:
+            defaults.update(proximity_thresh=0.3, appearance_thresh=0.75)
+        if model.backend in {"ocsort", "deepocsort"}:
+            defaults.update(delta_t=3, inertia=0.2, use_byte=True)
+        if model.backend == "deepocsort":
+            defaults["alpha_fixed_emb"] = 0.95
+        if model.backend == "tracktrack":
+            defaults.update(match_thresh=0.7, min_track_len=3, lost_match_thr=0.0, tai_thr=0.55)
         options = _options(model, defaults)
         for key in ("track_high_thresh", "track_low_thresh", "new_track_thresh", "match_thresh",
-                    "proximity_thresh", "appearance_thresh"):
+                    "proximity_thresh", "appearance_thresh", "inertia", "alpha_fixed_emb", "lost_match_thr", "tai_thr"):
             if key in options:
                 options[key] = probability(options[key], key)
         if not options["track_low_thresh"] < options["track_high_thresh"] <= options["new_track_thresh"]:
             raise ValueError("track_low_thresh < track_high_thresh <= new_track_thresh が必要です")
-        if type(options["fuse_score"]) is not bool:
-            raise ValueError("fuse_score は真偽値を指定してください")
+        for key in ("fuse_score", "use_byte"):
+            if key in options and type(options[key]) is not bool:
+                raise ValueError(f"{key} は真偽値を指定してください")
+        for key in ("delta_t", "min_track_len"):
+            if key in options:
+                options[key] = integer(options[key], key, 1)
         options["track_buffer"] = max(1, round(fps * number(options.pop("buffer_sec"), "buffer_sec", 0)))
-        if is_bot:
+        if uses_appearance:
             reid = _asset(model, "reid", ".pt") if "reid" in model.assets else None
             options.update(with_reid=reid is not None, model=str(reid) if reid else "auto", device=device)
         self.boxes = Boxes
-        self.tracker = (BOTSORT if is_bot else BYTETracker)(SimpleNamespace(**options))
+        self.tracker = TRACKER_MAP[model.backend](SimpleNamespace(**options))
 
     def update(self, frame: Frame, detections: list[Detection]) -> list[Observation]:
         boxes = np.asarray([(*det.box, det.score, 0) for det in detections], dtype=np.float32).reshape(-1, 6)
@@ -205,7 +216,8 @@ def build_detector(model: Model, device: str) -> Detector:
 
 
 def build_tracker(model: Model, device: str, fps: float) -> Tracker:
-    return _build(model, {"botsort": Association, "bytetrack": Association}, device, fps)
+    return _build(model, dict.fromkeys(("botsort", "bytetrack", "tracktrack", "ocsort", "deepocsort"), Association),
+                  device, fps)
 
 
 def build_end_to_end(model: Model, device: str) -> EndToEnd:
