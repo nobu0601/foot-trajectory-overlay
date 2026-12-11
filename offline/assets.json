@@ -1,0 +1,14 @@
+{
+  "rfdetr": [
+    ["models/rf-detr-large-2026.pth", "https://repo.roboflow.com/rfdetr/rf-detr-large-2026.pth", "0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38"]
+  ],
+  "yolo": [
+    ["models/yolo26x.pt", "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26x.pt", "9fdd44a31c504547ffb81d2c6d9e6dac3493c8eaa8b0398d3f43bae6c7003e92"]
+  ],
+  "reid": [
+    ["models/yolo26n-cls.pt", "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n-cls.pt", "0dd6f8dbc448870ac98a3cbb7156f923f7ce21fed3755d4019169ffffd279e81"]
+  ],
+  "motip": [
+    ["models/motip-dancetrack.pth", "https://github.com/MCG-NJU/MOTIP/releases/download/v0.1/r50_deformable_detr_motip_dancetrack.pth", "c642793c1f3d526aa8537d59bc6a3d201b44b16099076519ffad5ec379050800"]
+  ]
+}

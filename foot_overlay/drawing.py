@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import colorsys
+from collections.abc import Iterable
 
 import cv2
 import numpy as np
@@ -92,6 +93,22 @@ def draw_overlay(
 
     line_width を省略すると、画像サイズに合った太さで描く。
     """
+    return draw_overlay_stream(
+        first_frame, ((tid, tracks[tid], tid in suspects) for tid in sorted(tracks)),
+        smooth_window, dim, show_ids, grid, line_width,
+    )
+
+
+def draw_overlay_stream(
+    first_frame: np.ndarray,
+    tracks: Iterable[tuple[int, list[TrackPoint], bool]],
+    smooth_window: int = 1,
+    dim: float = 0.35,
+    show_ids: bool = True,
+    grid: int = 0,
+    line_width: int | None = None,
+) -> np.ndarray:
+    """Draw ordered trajectories without retaining every track in memory."""
     img = first_frame.copy()
     if dim > 0:
         # 背景を少し暗くして線を目立たせる
@@ -106,10 +123,12 @@ def draw_overlay(
     font_scale = 0.5 * max(scale, 0.8)
     text_th = max(1, round(1.5 * max(scale, 0.8)))  # 文字の太さは追跡線の太さと切り離す
 
-    for tid in sorted(tracks):
-        xy = smooth(tracks[tid], smooth_window)
+    for tid, points, suspect in tracks:
+        if not points:
+            continue
+        xy = smooth(points, smooth_window)
         pts = np.round(xy).astype(np.int32)
-        if tid in suspects:
+        if suspect:
             # 誤判定らしい線は灰色の点線で、色付きの線と区別する
             draw_dashed_polyline(img, pts, SUSPECT_COLOR, thickness, dash=max(6, 4 * thickness))
             if show_ids:

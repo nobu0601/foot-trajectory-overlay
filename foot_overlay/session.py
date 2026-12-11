@@ -153,7 +153,10 @@ class Session:
         self.width, self.height = w, h
         # 足元が画面外に出た点は使わない（古い解析結果にも効くよう、読み込み時に処理する）
         self.min_points = int(self.meta.get("min_points", 10))
-        self._raw_tracks = split_at_frame_edges(load_tracks_csv(tracks_path), w, h)
+        loaded_tracks = load_tracks_csv(tracks_path)
+        self._raw_tracks = loaded_tracks if self.meta.get("tracks_preprocessed") else split_at_frame_edges(
+            loaded_tracks, w, h
+        )
         # 途切れた追跡線をつなぐ（stitch.py）。つないでから短い線を除く（短い切れ端もつなげるように）
         self.stitch_settings = StitchSettings.from_dict(self.meta.get("stitch"))
         self.stitched = 0  # つないだ箇所の数

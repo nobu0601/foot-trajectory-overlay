@@ -1,0 +1,14 @@
+device = "cuda:0"
+
+[detector]
+backend = "yolo"
+[detector.assets]
+weights = "../models/yolo26x.pt"
+[detector.options]
+imgsz = 1280
+confidence = 0.05
+
+[tracker]
+backend = "bytetrack"
+[tracker.options]
+buffer_sec = 2.0

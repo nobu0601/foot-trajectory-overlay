@@ -9,6 +9,50 @@ mp4 動画に映る人物を画像解析で追跡し、**足元の通り道（�
 - 足元の位置: 人物の枠の「下辺の中央」
 - GPU なしの Windows PC で動きます
 
+## 高精度解析（Ubuntu・オフライン）
+
+公開重みで人物検出、ID追跡、足元軌跡の補正を行い、CSV・JSON・重畳動画・画像を一括出力します。RF-DETR Large + BoT-SORT（外観特徴付き）を標準例とし、YOLO26x、ByteTrack、End-to-End の MOTIP へ TOML で切り替えられます。
+
+[オフライン導入と GPU 条件](docs/offline-ubuntu.md) · [モデル調査と公式ベンチマーク](docs/model-selection.md) · [実装設計と拡張方法](docs/high-precision-design.md)
+
+オフラインバンドルを用意し、仮想環境を有効化した状態で実行します。MP4、AVI、MKV など、PyAV でデコードできる動画を扱います。複数ファイルや動画ディレクトリを渡せます。
+
+```bash
+python -B -m foot_overlay.high_precision analyze --config configs/precision-rfdetr.toml \
+    -o /results /videos/entrance.mp4 /videos/hall.mkv
+```
+
+出力は `/results/entrance` や `/results/hall` に保存されます。`-o` の省略時は動画の隣の `<ファイル名>_precision` に保存します。同じコマンドの再実行でチェックポイントを使用します。モデル、動画、設定を変更するときは新しい出力先を使うか、未編集の高精度結果に `--restart` を指定します。CPU で動作確認するときは `--device cpu` を加えます。
+
+| 出力 | 内容 |
+| --- | --- |
+| `tracks.csv` | 補正後の足元。既存の列構成 `track_id,frame,time_sec,foot_x,foot_y`、フレームは0始まり |
+| `trajectory.json` | IDごとの時系列。補正後の座標、実測時の元座標、`measured` / `interpolated`、raw ID、切断理由、誤追跡候補 |
+| `tracked_video.mp4` | 人物枠、ID、足元履歴を描いた全フレーム。元の解像度と表示時刻を維持、映像のみ |
+| `overlay.png` / `first_frame.png` | 全軌跡の静止画と元映像の先頭フレーム |
+| `meta.json` / `summary.csv` | 動画・設定・モデルのハッシュと ID ごとの集計 |
+| `analysis.log` | 実行・再開・エラーのログ |
+| `raw_tracks.csv` / `detections.csv` | 補正前の追跡観測と検出器出力。End-to-End は検出器単体の CSV を生成しません |
+| `raw_mot.txt` / `tracks_mot.txt` | 評価用 MOTChallenge 枠。補正後の MOT には実測枠のみ |
+| `.analysis/` | SQLite のチェックポイント、外部モデルのログと完走済み結果 |
+
+出力ファイルの選択は `output.files`、補間と平滑化は `trajectory`、検出・追跡しきい値は各 `options` で調整します。画像上の足元は検出枠の下辺中央です。高精度結果は GUI の「解析済みの結果を開く」から読み込めます。既存 CLI でも通過人数を計測できます。
+
+```bash
+python -B -m foot_overlay /results/entrance --line 100,320,620,320
+```
+
+### 同一動画での比較
+
+```bash
+python -B -m foot_overlay.high_precision compare /videos/entrance.mp4 \
+    --config configs/precision-rfdetr.toml --config configs/precision-yolo.toml \
+    --config configs/precision-motip.toml \
+    --gt /annotations/entrance/gt.txt -o /results/comparison
+```
+
+`comparison.csv` / `comparison.json` に raw／補正後の HOTA、DetA、AssA、IDF1、MOTA、IDSW、および検出器の人物 AP・AP50・AR を出します。比率は 0～1（MOTA は負になる場合があります）。GT は同じ動画の MOTChallenge `gt.txt`（1始まりのフレーム・座標、person=1、flag=0 は対象外）です。単一動画の人物クラス評価で、MOTChallenge の公式ベンチマークに固有の distractor 除去は適用しません。GT を省くと件数・時間などの処理結果のみを出します。End-to-End の人物検出 AP は空欄です。
+
 ## 使い方（Windows）
 
 ### exe 版（おすすめ・オフラインPCで使える）
@@ -284,8 +328,11 @@ python -m venv .venv
 .venv/bin/python -m pytest
 ```
 
+Linux の高精度モードの回帰テストには [オフライン手順](docs/offline-ubuntu.md) の依存環境を使用します。開発用環境に `pytest==8.4.2` を導入し、リポジトリから `python -m pytest -q` を実行します。実モデルの検証は `scripts/smoke_test.sh` で行います。
+
 ```txt
 foot_overlay/
+  high_precision/  高精度 CLI、モデルアダプター、復元、補正、動画出力、比較
   app.py        アプリ画面（tkinter、手順 ①〜⑤ のステップ式）
   textdraw.py   画像への日本語の文字描画（線の名前など）
   tracking.py   動画の読み込みと YOLO + ByteTrack による全フレーム追跡
