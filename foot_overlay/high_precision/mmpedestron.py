@@ -40,7 +40,7 @@ class MMPedestron:
         source = _asset(model, "source_manifest", ".json")
         config = _asset(model, "config", ".py")
         weights = _asset(model, "weights", ".safetensors")
-        command = [str(python), "-I", "-B", "-u", str(worker), "--source", str(source.parent),
+        command = [str(python), "-I", "-B", "-u", "-X", "utf8", str(worker), "--source", str(source.parent),
                    "--config", str(config), "--weights", str(weights), "--device", device,
                    "--width", str(width), "--height", str(height), "--confidence", str(confidence)]
 
