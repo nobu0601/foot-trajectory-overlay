@@ -212,6 +212,10 @@ def _build(model: Model, defaults: dict[str, Any], *args: Any) -> Any:
 
 
 def build_detector(model: Model, device: str) -> Detector:
+    if model.backend == "mmpedestron":
+        from .mmpedestron import MMPedestron
+
+        return MMPedestron(model, device)
     return _build(model, {"yolo": Yolo, "rfdetr": RfDetr, "mmdet": MMDetection}, device)
 
 

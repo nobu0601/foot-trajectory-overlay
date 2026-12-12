@@ -8,6 +8,9 @@
   "reid": [
     ["models/yolo26n-cls.pt", "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n-cls.pt", "0dd6f8dbc448870ac98a3cbb7156f923f7ce21fed3755d4019169ffffd279e81"]
   ],
+  "mmpedestron": [
+    ["models/mmpedestron-crowdhuman.pth", "https://drive.usercontent.google.com/download?id=1cAuHOpLgl-p5BpVJLso3MxStolAMzspd&export=download&confirm=t", "d72676b22b6796de8be8420457de3c9f122190deb5c5c3ae5645790bd2eacbc9"]
+  ],
   "motip": [
     ["models/motip-dancetrack.pth", "https://github.com/MCG-NJU/MOTIP/releases/download/v0.1/r50_deformable_detr_motip_dancetrack.pth", "c642793c1f3d526aa8537d59bc6a3d201b44b16099076519ffad5ec379050800"]
   ]

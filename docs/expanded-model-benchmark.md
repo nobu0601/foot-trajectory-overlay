@@ -2,6 +2,8 @@
 
 映像から人物検出を実行した構成では、3区間各8フレームの補正前 HOTA が最も高かったのは **MMPedestron CrowdHuman＋OC-SORT（64.76）**。補正後では MMPedestron＋BoT-SORT が63.17で最高だった。公開済みの人物枠・特徴を使う構成では、3区間各30フレームで **CAMELTrack（77.16）** が最高だった。 [追跡の全計測結果CSV](expanded-model-results.csv) · [人物検出の計測結果CSV](expanded-detector-results.csv)
 
+高精度CLIの既定には、補正前 HOTA の首位だった MMPedestron＋OC-SORT を採用した。統合後は純正 MMCV-full 1.7.0 と PyTorch 1.13.0 の CPU 環境で同じ24フレームを再解析した。補正前 HOTA 64.7613、IDF1 75.7991、MOTA 57.1205、IDSW 1、補正後 HOTA 63.1104 を再現した。 [採用設定](../configs/precision-mmpedestron.toml) · [オフライン導入](offline-ubuntu.md)
+
 ## 比較範囲
 
 [MOT17での前回比較](fixed-camera-benchmark.md) と同じ3つの開始位置（02の101、04の601、09の201）を使った。各30フレームの評価区間は101–130、601–630、201–230。各8フレームの比較には同じ区間の先頭8フレーム（101–108、601–608、201–208）を使った。すべて1920×1080、30 FPSで、区間内のフレームを連続して解析した。

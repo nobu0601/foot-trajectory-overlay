@@ -92,6 +92,7 @@ def test_resume_replays_detection_cache_and_rejects_mismatch(tmp_path: Path, mon
                                                              offline_stub: None) -> None:
     video = clip(tmp_path / "resume.mp4")
     seen: list[int] = []
+    closed = 0
     interrupt = True
 
     class Detector:
@@ -101,6 +102,10 @@ def test_resume_replays_detection_cache_and_rejects_mismatch(tmp_path: Path, mon
             if interrupt and len(seen) == 3:
                 raise RuntimeError("simulated detector interruption")
             return [Detection((20, 15, 45, 66), 0.9)]
+
+        def close(self) -> None:
+            nonlocal closed
+            closed += 1
 
     class Tracker:
         def __init__(self):
@@ -117,6 +122,7 @@ def test_resume_replays_detection_cache_and_rejects_mismatch(tmp_path: Path, mon
     result = tmp_path / "checkpoint"
     with pytest.raises(RuntimeError, match="interruption"):
         pipeline.analyze(video, result, settings)
+    assert closed == 1
     db_path = result / pipeline.WORK_DIR / pipeline.CHECKPOINT
     with sqlite3.connect(db_path) as db:
         assert db.execute("SELECT count(*) FROM frames").fetchone() == (2,)
@@ -125,6 +131,7 @@ def test_resume_replays_detection_cache_and_rejects_mismatch(tmp_path: Path, mon
     seen.clear()
     pipeline.analyze(video, result, settings)
     assert len(seen) == 4
+    assert closed == 2
     pipeline.analyze(video, tmp_path / "baseline", settings)
     assert (result / "raw_tracks.csv").read_bytes() == (tmp_path / "baseline/raw_tracks.csv").read_bytes()
     wrong = Settings("cpu", settings.detector, settings.tracker, None, smooth=2)
@@ -138,6 +145,18 @@ def test_local_weights_required(tmp_path: Path) -> None:
                       '[tracker]\nbackend="bytetrack"\n', encoding="utf-8")
     with pytest.raises(FileNotFoundError):
         load_settings(config)
+
+
+def test_analyze_selects_the_default_mmpedestron_preset(monkeypatch: pytest.MonkeyPatch) -> None:
+    from foot_overlay.high_precision import __main__ as cli
+
+    def inspect(args) -> int:
+        assert args.config.name == "precision-mmpedestron.toml"
+        assert args.config.is_file()
+        return 0
+
+    monkeypatch.setattr(cli, "_batch", inspect)
+    assert cli.main(["analyze", "person.mp4", "--device", "cpu"]) == 0
 
 
 def test_network_filter_is_enforced_in_children() -> None:

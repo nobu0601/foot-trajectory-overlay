@@ -8,6 +8,7 @@ import json
 import sys
 import tempfile
 from collections import Counter
+from contextlib import ExitStack
 from pathlib import Path
 
 from .config import describe, load_settings, local_file, sha256
@@ -15,6 +16,7 @@ from .offline import configure_runtime
 from .pipeline import analyze
 
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mkv", ".mov", ".m4v", ".webm"}
+DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs/precision-mmpedestron.toml"
 
 
 def _inputs(items: list[Path]) -> list[Path]:
@@ -31,7 +33,7 @@ def _inputs(items: list[Path]) -> list[Path]:
 
 
 def _check(config: Path, device: str | None) -> None:
-    with tempfile.TemporaryDirectory(prefix="precision-check-") as name:
+    with tempfile.TemporaryDirectory(prefix="precision-check-") as name, ExitStack() as stack:
         configure_runtime(Path(name))
         settings = load_settings(config, device)
         details = describe(settings)
@@ -58,7 +60,9 @@ def _check(config: Path, device: str | None) -> None:
             build_end_to_end(settings.end_to_end, settings.device)
         else:
             assert settings.detector is not None and settings.tracker is not None
-            build_detector(settings.detector, settings.device)
+            detector = build_detector(settings.detector, settings.device)
+            if callable(close := getattr(detector, "close", None)):
+                stack.callback(close)
             build_tracker(settings.tracker, settings.device, 30.0)
         print(json.dumps(details, indent=2, ensure_ascii=False))
 
@@ -122,7 +126,11 @@ def main(argv: list[str] | None = None) -> int:
     comparison.add_argument("--gt", type=Path, help="同じ動画に対応する MOTChallenge gt.txt")
     check = sub.add_parser("check", help="実行環境とローカルモデルを確認")
     for command in (analysis, comparison, check):
-        command.add_argument("--config", type=Path, required=True, **({"action": "append"} if command is comparison else {}))
+        if command is comparison:
+            command.add_argument("--config", type=Path, action="append", required=True)
+        else:
+            command.add_argument("--config", type=Path, default=DEFAULT_CONFIG,
+                                 help="モデルの設定ファイル（省略時は MMPedestron + OC-SORT）")
         command.add_argument("--device", help="設定を cpu または cuda:0 などで上書き")
         if command is not check:
             command.add_argument("--restart", action="store_true", help="保存済み推論を最初からやり直す")

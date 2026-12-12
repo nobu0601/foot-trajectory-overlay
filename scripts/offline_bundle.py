@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -18,6 +19,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MOTIP_URL = "https://github.com/MCG-NJU/MOTIP.git"
 MOTIP_COMMIT = "ffc0e905ac196a603027eca8d18fb0dff48c8bcc"
+MMP_URL = "https://github.com/BubblyYi/MMPedestron.git"
+MMP_COMMIT = "6e0beccedff6d436c7d8ad7b0bf3620788e85761"
+MMP_REQUIREMENTS = "requirements-mmpedestron.txt"
 MANIFEST = "SHA256SUMS"
 
 
@@ -51,24 +55,27 @@ def fetch(bundle: Path, relative: str, url: str, expected: str, cache: Path | No
         raise ValueError(f"公開重みの SHA-256 が一致しません: {relative}")
 
 
-def package_motip(bundle: Path) -> None:
-    relative = Path("repos/MOTIP")
-    repo = bundle / relative
+def archive_source(repo: Path, url: str, commit: str) -> None:
     repo.mkdir(parents=True)
-    patch = ROOT / "offline/motip-inference.patch"
-    with tempfile.TemporaryDirectory(prefix="precision-motip-") as name:
+    with tempfile.TemporaryDirectory(prefix="precision-source-", dir=repo.parent) as name:
         staging = Path(name)
         run("git", "init", "-q", str(staging))
-        run("git", "fetch", "--depth", "1", MOTIP_URL, MOTIP_COMMIT, cwd=staging)
+        run("git", "fetch", "--depth", "1", url, commit, cwd=staging)
         archive = staging / "source.tar"
-        run("git", "archive", "--format=tar", "-o", str(archive), MOTIP_COMMIT, cwd=staging)
+        run("git", "archive", "--format=tar", "-o", str(archive), commit, cwd=staging)
         with tarfile.open(archive) as tar:
             tar.extractall(repo, filter="data")
-        # Apply inside a standalone worktree even if the destination is inside another repository.
-        run("git", "init", "-q", str(repo))
-        run("git", "apply", "--check", "--unidiff-zero", str(patch), cwd=repo)
-        run("git", "apply", "--unidiff-zero", str(patch), cwd=repo)
-        shutil.rmtree(repo / ".git")
+
+
+def package_motip(bundle: Path) -> None:
+    repo = bundle / "repos/MOTIP"
+    archive_source(repo, MOTIP_URL, MOTIP_COMMIT)
+    patch = ROOT / "offline/motip-inference.patch"
+    # Apply inside a standalone worktree even if the destination is inside another repository.
+    run("git", "init", "-q", str(repo))
+    run("git", "apply", "--check", "--unidiff-zero", str(patch), cwd=repo)
+    run("git", "apply", "--unidiff-zero", str(patch), cwd=repo)
+    shutil.rmtree(repo / ".git")
     shutil.copyfile(patch, repo / "FOOT_OVERLAY_INFERENCE.patch")
     (repo / "SOURCE.json").write_text(json.dumps(
         {"repository": MOTIP_URL, "commit": MOTIP_COMMIT, "patch_sha256": hash_file(patch)}, indent=2) + "\n",
@@ -76,8 +83,49 @@ def package_motip(bundle: Path) -> None:
     shutil.copyfile(repo / "LICENSE", bundle / "licenses/MOTIP-LICENSE.txt")
 
 
-def wheel_notices(bundle: Path) -> None:
-    for wheel in sorted((bundle / "wheels").glob("*.whl")):
+def package_mmpedestron(bundle: Path, profile: str, cache: Path | None, asset: list[str]) -> dict[str, str]:
+    try:
+        import torch
+        from safetensors.torch import save_file
+    except ImportError as exc:
+        raise RuntimeError("--mmpedestron の準備には PyTorch 2.8 と safetensors が必要です") from exc
+    if tuple(map(int, torch.__version__.partition("+")[0].split(".")[:2])) < (2, 8):
+        raise RuntimeError("チェックポイント変換には PyTorch 2.8 以上を使用してください")
+    python = os.environ.get("MMP_PYTHON", "python3.10")
+    run(python, "-c", "import sys; sys.exit(0 if sys.version_info[:2] == (3,10) else 'CPython 3.10 required')")
+    detector_profile = "cpu" if profile == "cpu" else "cu117"
+    torch_index = f"https://download.pytorch.org/whl/{detector_profile}"
+    mmcv = f"https://download.openmmlab.com/mmcv/dist/{detector_profile}/torch1.13.0"
+    weights_dir = bundle / "wheels-mmpedestron"
+    weights_dir.mkdir()
+    lock = bundle / "requirements" / MMP_REQUIREMENTS
+    shutil.copyfile(ROOT / "offline" / MMP_REQUIREMENTS, lock)
+    run(python, "-m", "pip", "wheel", "--no-deps", "fairscale==0.4.13", "--wheel-dir", str(weights_dir))
+    run(python, "-m", "pip", "download", "--only-binary=:all:", "--find-links", str(weights_dir),
+        "--dest", str(weights_dir), "-r", str(lock),
+        f"{torch_index}/torch-1.13.0%2B{detector_profile}-cp310-cp310-linux_x86_64.whl",
+        f"{torch_index}/torchvision-0.14.0%2B{detector_profile}-cp310-cp310-linux_x86_64.whl",
+        f"{mmcv}/mmcv_full-1.7.0-cp310-cp310-manylinux1_x86_64.whl")
+
+    relative, url, digest = asset
+    weights = bundle / "models/mmpedestron-crowdhuman.safetensors"
+    with tempfile.TemporaryDirectory(prefix="mmpedestron-weights-", dir=bundle.parent) as name:
+        staging = Path(name)
+        fetch(staging, relative, url, digest, cache)
+        original = torch.load(staging / relative, map_location="cpu", weights_only=True)["state_dict"]
+        save_file({key.removeprefix("module."): value.contiguous().clone() for key, value in original.items()}, weights)
+    repo = bundle / "repos/MMPedestron"
+    archive_source(repo, MMP_URL, MMP_COMMIT)
+    provenance = {"repository": MMP_URL, "commit": MMP_COMMIT, "profile": detector_profile,
+                  "original_weights_url": url, "original_weights_sha256": digest,
+                  "weights_sha256": hash_file(weights), "requirements_sha256": hash_file(lock)}
+    (repo / "SOURCE.json").write_text(json.dumps(provenance, indent=2) + "\n", encoding="utf-8")
+    shutil.copyfile(repo / "LICENSE", bundle / "licenses/MMPedestron-LICENSE.txt")
+    return provenance
+
+
+def wheel_notices(wheels: Path, licenses: Path) -> None:
+    for wheel in sorted(wheels.glob("*.whl")):
         with zipfile.ZipFile(wheel) as archive:
             for name in archive.namelist():
                 parts = Path(name).parts
@@ -86,7 +134,7 @@ def wheel_notices(bundle: Path) -> None:
                 leaf = parts[-1].lower()
                 if "licenses" not in parts and not leaf.startswith(("licen", "notice", "copying")) and leaf != "metadata":
                     continue
-                dest = bundle / "licenses" / parts[0] / safe_relative("/".join(parts[1:]))
+                dest = licenses / parts[0] / safe_relative("/".join(parts[1:]))
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(archive.read(name))
 
@@ -146,6 +194,9 @@ def build(args: argparse.Namespace) -> None:
         shutil.copyfile(ROOT / "README.md", bundle / "README.md")
         if args.motip:
             package_motip(bundle)
+        if args.mmpedestron:
+            mmpedestron = package_mmpedestron(bundle, args.profile, args.assets_cache, assets["mmpedestron"][0])
+            wheel_notices(bundle / "wheels-mmpedestron", bundle / "licenses/mmpedestron")
         for entry in args.include:
             relative, source = entry.split("=", 1)
             dest = bundle / safe_relative(relative)
@@ -155,8 +206,9 @@ def build(args: argparse.Namespace) -> None:
             shutil.copyfile(Path(source), dest)
         (bundle / "bundle.json").write_text(json.dumps(
             {"profile": args.profile, "python": "3.12", "arch": "x86_64",
-             "assets": {key: assets[key] for key in groups}}, indent=2) + "\n", encoding="utf-8")
-        wheel_notices(bundle)
+             "assets": {key: assets[key] for key in groups},
+             **({"mmpedestron": mmpedestron} if args.mmpedestron else {})}, indent=2) + "\n", encoding="utf-8")
+        wheel_notices(bundle / "wheels", bundle / "licenses")
         (bundle / MANIFEST).write_text("".join(f"{hash_file(path)}  {key}\n" for key, path in bundle_files(bundle).items()),
                                        encoding="utf-8")
         bundle.rename(final)
@@ -170,6 +222,7 @@ def main() -> None:
     create.add_argument("destination", type=Path)
     create.add_argument("--profile", choices=("cpu", "cu128"), default="cu128")
     create.add_argument("--motip", action="store_true")
+    create.add_argument("--mmpedestron", action="store_true")
     create.add_argument("--assets-cache", type=Path)
     create.add_argument("--include", action="append", default=[], help="bundle/relative/path=/local/file")
     check = sub.add_parser("verify")

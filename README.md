@@ -11,14 +11,14 @@ mp4 動画に映る人物を画像解析で追跡し、**足元の通り道（�
 
 ## 高精度解析（Ubuntu・オフライン）
 
-公開重みで人物検出、ID追跡、足元軌跡の補正を行い、CSV・JSON・重畳動画・画像を一括出力します。固定カメラの比較では **YOLO26x（1280 px）＋BoT-SORT（外観特徴付き）** を推奨構成に採用しました。RF-DETR Large、ByteTrack、TrackTrack、OC-SORT系、End-to-End の MOTIP へ TOML で切り替えられます。
+公開重みで人物検出、ID追跡、足元軌跡の補正を行い、CSV・JSON・重畳動画・画像を一括出力します。固定カメラの共通区間で補正前 HOTA が最も高かった **MMPedestron CrowdHuman＋OC-SORT** が高精度CLIの既定です。YOLO26x＋BoT-SORT、RF-DETR Large、ByteTrack、TrackTrack、End-to-End の MOTIP へ TOML で切り替えられます。
 
-[オフライン導入と GPU 条件](docs/offline-ubuntu.md) · [モデル調査と公式ベンチマーク](docs/model-selection.md) · [実装設計と拡張方法](docs/high-precision-design.md) · [固定カメラでの実測](docs/fixed-camera-benchmark.md) · [追加候補の実測](docs/expanded-model-benchmark.md)
+[オフライン導入と GPU 条件](docs/offline-ubuntu.md) · [モデル調査と公式ベンチマーク](docs/model-selection.md) · [実装設計と拡張方法](docs/high-precision-design.md) · [固定カメラでの実測](docs/fixed-camera-benchmark.md) · [追加候補の実測](docs/expanded-model-benchmark.md) · [道路認識によるカウント線の設計案](docs/road-model-selection.md)
 
-オフラインバンドルを用意し、仮想環境を有効化した状態で実行します。MP4、AVI、MKV など、PyAV でデコードできる動画を扱います。複数ファイルや動画ディレクトリを渡せます。
+`--mmpedestron` を指定して準備したオフラインバンドルのルートで、導入済みの仮想環境を有効化して実行します。MP4、AVI、MKV など、PyAV でデコードできる動画を扱います。複数ファイルや動画ディレクトリを渡せます。
 
 ```bash
-python -B -m foot_overlay.high_precision analyze --config configs/precision-yolo.toml \
+python -B -m foot_overlay.high_precision analyze \
     -o /results /videos/entrance.mp4 /videos/hall.mkv
 ```
 

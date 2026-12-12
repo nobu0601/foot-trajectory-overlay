@@ -1,5 +1,7 @@
 # 固定カメラでの構成比較
 
+この文書は初回の計測記録。現在の高精度CLIは、追加比較で元映像からの補正前 HOTA が最大だった MMPedestron＋OC-SORT を既定に採用している。 [追加の比較結果](expanded-model-benchmark.md)
+
 ## 採用構成
 
 昼夜の同じ2区間で14構成を比較し、**YOLO26x（1280 px、外部NMS）＋BoT-SORT（ローカルの YOLO26n-cls 外観特徴、カメラ動き補正なし）** を推奨構成に採用した。設定は [configs/precision-yolo.toml](../configs/precision-yolo.toml)。補正前・補正後の両方で HOTA が最も高かった。

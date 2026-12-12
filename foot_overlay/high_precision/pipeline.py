@@ -87,6 +87,8 @@ def infer(db: sqlite3.Connection, video: Path, work: Path, info: VideoInfo, fram
         else:
             assert settings.detector is not None and settings.tracker is not None
             detector = build_detector(settings.detector, settings.device)
+            if callable(close := getattr(detector, "close", None)):
+                stack.callback(close)
             tracker = build_tracker(settings.tracker, settings.device, float(info.rate))
 
         for frame in frames:
