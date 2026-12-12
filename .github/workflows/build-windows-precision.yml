@@ -66,11 +66,11 @@ jobs:
           if ($p.ExitCode -ne 0) { throw "High-precision exe exited with $($p.ExitCode)" }
           python scripts/windows_smoke.py verify smoke.avi_precision
           python scripts/offline_bundle.py verify dist/FootTrajectoryCounter
-      - name: Archive portable distribution
-        run: tar -cf FootTrajectoryCounter-precision-win64.tar -C dist FootTrajectoryCounter
       - uses: actions/upload-artifact@v4
         with:
           name: FootTrajectoryCounter-precision-win64
-          path: FootTrajectoryCounter-precision-win64.tar
+          path: dist/FootTrajectoryCounter/
+          include-hidden-files: true
+          if-no-files-found: error
           compression-level: 0
           retention-days: 7

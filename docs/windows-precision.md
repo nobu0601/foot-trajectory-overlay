@@ -2,8 +2,8 @@
 
 Intel版 Surface Pro 9 など、Windows x64 のCPUで実行する。MMPedestron CrowdHuman、OC-SORT、OneFormer Swin-L を使用する。配布フォルダにモデルとPython実行環境を同梱する。
 
-1. FootTrajectoryCounter-precision-win64.tar を展開する。
-2. 展開した FootTrajectoryCounter フォルダの FootTrajectoryCounter.exe を起動する。
+1. FootTrajectoryCounter-precision-win64.zip を新しいフォルダに展開する。
+2. 展開したフォルダの FootTrajectoryCounter.exe を起動する。
 3. 「動画を選んで高精度解析」で動画を指定する。結果は動画の隣の 動画名.mp4_precision などにできる。
 4. 完了後の画面の「③ 候補」でカウント線候補を確認し、必要な線を採用する。
 
