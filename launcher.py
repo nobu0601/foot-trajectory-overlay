@@ -39,6 +39,10 @@ def main() -> int:
     configure_offline()  # ultralytics を読み込む前に設定する必要がある
 
     args = sys.argv[1:]
+    if args[:1] == ["--precision"]:
+        from foot_overlay.high_precision.__main__ import main as precision_main
+
+        return precision_main(args[1:])
     if args[:1] == ["--batch"]:
         from foot_overlay.batch import main as batch_main
 
@@ -47,6 +51,12 @@ def main() -> int:
         from foot_overlay.__main__ import main as cli_main
 
         return cli_main(args[1:])
+    from foot_overlay.runtime import app_dir, is_frozen
+
+    if is_frozen() and (app_dir() / "mmpedestron/python.exe").is_file():
+        from foot_overlay.high_precision.windows_app import main as windows_main
+
+        return windows_main(args)
     from foot_overlay.app import main as app_main
 
     return app_main(args)

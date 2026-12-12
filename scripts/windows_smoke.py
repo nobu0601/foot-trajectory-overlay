@@ -1,0 +1,48 @@
+"""Prepare and check the short video used to verify the Windows executable."""
+
+import argparse
+import json
+from pathlib import Path
+
+import cv2
+
+FRAMES = 8
+
+
+def clip(path: Path) -> None:
+    capture = cv2.VideoCapture(str(path))
+    size = tuple(int(capture.get(key)) for key in (cv2.CAP_PROP_FRAME_WIDTH, cv2.CAP_PROP_FRAME_HEIGHT))
+    writer = cv2.VideoWriter("smoke.avi", cv2.VideoWriter_fourcc(*"MJPG"), capture.get(cv2.CAP_PROP_FPS), size)
+    try:
+        if not writer.isOpened():
+            raise RuntimeError("Could not create smoke-test video")
+        for _ in range(FRAMES):
+            ok, frame = capture.read()
+            if not ok:
+                raise RuntimeError("Smoke-test video ended early")
+            writer.write(frame)
+    finally:
+        writer.release()
+        capture.release()
+
+
+def verify(path: Path) -> None:
+    required = {"tracks.csv", "trajectory.json", "tracked_video.mp4", "scene_overlay.png",
+                "scene_layout.npz", "suggestions.json", "meta.json"}
+    missing = [name for name in sorted(required) if not (path / name).is_file()]
+    if missing:
+        raise RuntimeError(f"Missing results: {missing}")
+    metadata = json.loads((path / "meta.json").read_text(encoding="utf-8"))
+    if metadata["frames"] != FRAMES or not metadata["results"]["track_ids"]:
+        raise RuntimeError("The executable did not track pedestrians through the full clip")
+    config = metadata["configuration"]
+    if (config["detector"]["backend"], config["tracker"]["backend"]) != ("mmpedestron", "ocsort"):
+        raise RuntimeError("Unexpected detector or tracker")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("clip", "verify"))
+    parser.add_argument("path", type=Path)
+    args = parser.parse_args()
+    (clip if args.mode == "clip" else verify)(args.path)

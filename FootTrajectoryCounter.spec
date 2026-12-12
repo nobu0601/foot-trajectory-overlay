@@ -1,6 +1,7 @@
 # PyInstaller 設定: pyinstaller --noconfirm FootTrajectoryCounter.spec
 # 事前に models/yolo11n.pt と models/yolo11s.pt を置いておくこと（exe に同梱される）
 import importlib.util
+import os
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, copy_metadata
@@ -26,12 +27,20 @@ binaries += collect_dynamic_libs("torchvision")
 if not any("_C" in Path(src).name for src, _ in binaries):
     raise SystemExit("torchvision のネイティブ部品(_C*)が見つかりません")
 
+hiddenimports = collect_submodules("ultralytics") + ["lap", "PIL._tkinter_finder"]
+if os.environ.get("FOOT_PRECISION_BUILD") == "1":
+    for package in ("transformers", "av", "safetensors", "tokenizers", "huggingface_hub", "torchvision"):
+        datas += collect_data_files(package)
+        datas += copy_metadata(package, recursive=True)
+    for model in ("oneformer", "swin", "clip", "auto"):
+        hiddenimports += collect_submodules(f"transformers.models.{model}")
+
 a = Analysis(
     ["launcher.py"],
     pathex=["."],
     binaries=binaries,
     datas=datas,
-    hiddenimports=collect_submodules("ultralytics") + ["lap", "PIL._tkinter_finder"],
+    hiddenimports=hiddenimports,
     excludes=["matplotlib", "pandas", "IPython", "jupyter", "notebook", "tensorboard"],
     noarchive=False,
 )

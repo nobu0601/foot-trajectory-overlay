@@ -1,0 +1,69 @@
+name: Windows x64 offline precision
+
+on:
+  push:
+    branches: [feature/windows-precision]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-precision-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      FOOT_PRECISION_BUILD: "1"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        id: python-310
+        with:
+          python-version: "3.10"
+          architecture: x64
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          architecture: x64
+      - name: Install build dependencies
+        run: |
+          python -m pip install torch==2.8.0+cpu torchvision==0.23.0+cpu --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -r requirements-dev.txt -r offline/requirements-scene.txt av==16.0.1 safetensors==0.8.0 trackeval==1.3.0 pyinstaller==6.17.0
+          python -m pip check
+      - name: Regression tests
+        run: python -m pytest -q
+      - name: Build executable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force models | Out-Null
+          foreach ($m in "yolo11n.pt", "yolo11s.pt") {
+            Invoke-WebRequest "https://github.com/ultralytics/assets/releases/download/v8.3.0/$m" -OutFile "models/$m"
+          }
+          python -m PyInstaller --noconfirm FootTrajectoryCounter.spec
+      - name: Bundle signed-source dependencies and checksum-verified pretrained models
+        run: python scripts/package_windows_precision.py dist/FootTrajectoryCounter --worker-python "${{ steps.python-310.outputs.python-path }}"
+      - name: Run real CPU inference from the executable
+        shell: pwsh
+        run: |
+          Invoke-WebRequest "https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data/vtest.avi" -OutFile "input.avi"
+          python scripts/windows_smoke.py clip input.avi
+          $p = Start-Process -FilePath "dist/FootTrajectoryCounter/FootTrajectoryCounter.exe" -ArgumentList '--precision', 'analyze', 'smoke.avi', '--device', 'cpu', '--scene', '--suggest' -Wait -PassThru
+          Get-Content "$env:LOCALAPPDATA/FootTrajectoryCounter/log.txt" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "High-precision exe exited with $($p.ExitCode)" }
+          python scripts/windows_smoke.py verify smoke.avi_precision
+          python scripts/offline_bundle.py verify dist/FootTrajectoryCounter
+      - name: Archive portable distribution
+        run: tar -cf FootTrajectoryCounter-precision-win64.tar -C dist FootTrajectoryCounter
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FootTrajectoryCounter-precision-win64
+          path: FootTrajectoryCounter-precision-win64.tar
+          compression-level: 0
+          retention-days: 7

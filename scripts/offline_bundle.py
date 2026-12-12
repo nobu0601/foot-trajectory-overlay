@@ -87,7 +87,6 @@ def package_motip(bundle: Path) -> None:
 def package_mmpedestron(bundle: Path, profile: str, cache: Path | None, asset: list[str]) -> dict[str, str]:
     try:
         import torch
-        from safetensors.torch import save_file
     except ImportError as exc:
         raise RuntimeError("--mmpedestron の準備には PyTorch 2.8 と safetensors が必要です") from exc
     if tuple(map(int, torch.__version__.partition("+")[0].split(".")[:2])) < (2, 8):
@@ -107,6 +106,14 @@ def package_mmpedestron(bundle: Path, profile: str, cache: Path | None, asset: l
         f"{torch_index}/torch-1.13.0%2B{detector_profile}-cp310-cp310-linux_x86_64.whl",
         f"{torch_index}/torchvision-0.14.0%2B{detector_profile}-cp310-cp310-linux_x86_64.whl",
         f"{mmcv}/mmcv_full-1.7.0-cp310-cp310-manylinux1_x86_64.whl")
+
+    return package_mmpedestron_assets(bundle, detector_profile, cache, asset, lock)
+
+
+def package_mmpedestron_assets(bundle: Path, detector_profile: str, cache: Path | None,
+                              asset: list[str], lock: Path) -> dict[str, str]:
+    import torch
+    from safetensors.torch import save_file
 
     relative, url, digest = asset
     weights = bundle / "models/mmpedestron-crowdhuman.safetensors"

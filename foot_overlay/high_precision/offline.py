@@ -20,6 +20,15 @@ def restrict_network() -> None:
     global _installed
     if _installed:
         return
+    if sys.platform == "win32":
+        def deny_network(event: str, args: tuple) -> None:
+            if event in {"socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr",
+                         "socket.getnameinfo", "socket.connect", "socket.sendto", "socket.sendmsg"}:
+                raise PermissionError(errno.EPERM, "ネットワーク通信は無効です")
+
+        sys.addaudithook(deny_network)
+        _installed = True
+        return
     if sys.platform != "linux":
         raise RuntimeError("高精度モードのオフライン実行には Linux が必要です")
     try:

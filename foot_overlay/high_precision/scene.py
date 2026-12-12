@@ -12,6 +12,7 @@ from typing import Any
 import cv2
 import numpy as np
 from PIL import Image
+from ..runtime import app_dir
 
 from ..counting import load_meta
 from ..export import save_image
@@ -24,7 +25,7 @@ from .offline import restrict_network
 from .pipeline import _job
 from .video import read_video
 
-DEFAULT_SCENE_MODEL = Path(__file__).resolve().parents[2] / "models/scene"
+DEFAULT_SCENE_MODEL = app_dir() / "models/scene"
 SAMPLE_COUNT = 5
 INPUT_SHORT_SIDE = 512
 INPUT_LONG_SIDE = 768

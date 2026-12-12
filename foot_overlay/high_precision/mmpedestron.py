@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from ..runtime import app_dir, bundle_dir, is_frozen
 from .adapters import Detection, Frame, _asset, _box, _options
 from .config import Model, integer, probability
 from .offline import restrict_network
@@ -27,7 +28,11 @@ class MMPedestron:
         width = integer(options["width"], "mmpedestron width", 32)
         height = integer(options["height"], "mmpedestron height", 32)
         confidence = probability(options["confidence"], "mmpedestron confidence")
-        python = Path(sys.prefix) / "mmpedestron" / "bin" / "python"
+        if sys.platform == "win32":
+            python = (app_dir() / "mmpedestron/python.exe" if is_frozen()
+                      else Path(sys.prefix) / "mmpedestron/Scripts/python.exe")
+        else:
+            python = Path(sys.prefix) / "mmpedestron/bin/python"
         if not python.is_file():
             raise RuntimeError(f"MMPedestron の仮想環境がありません: {python}。"
                                " --mmpedestron を付けて準備したバンドルでオフライン導入してください")
@@ -42,7 +47,20 @@ class MMPedestron:
         restrict_network()
         self.log = tempfile.TemporaryFile()
         try:
-            self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log)
+            if sys.platform == "win32" and is_frozen():
+                from ctypes import windll
+
+                # The embedded CPython must load its own DLLs.
+                windll.kernel32.SetDllDirectoryW(None)
+                try:
+                    self.process = subprocess.Popen(
+                        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log,
+                        creationflags=subprocess.CREATE_NO_WINDOW,
+                    )
+                finally:
+                    windll.kernel32.SetDllDirectoryW(str(bundle_dir()))
+            else:
+                self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log)
         except BaseException:
             self.log.close()
             raise
@@ -55,7 +73,12 @@ class MMPedestron:
 
     def _error(self, reason: str) -> RuntimeError:
         size = os.fstat(self.log.fileno()).st_size
-        detail = os.pread(self.log.fileno(), LOG_TAIL_BYTES, max(0, size - LOG_TAIL_BYTES))
+        position = max(0, size - LOG_TAIL_BYTES)
+        if sys.platform == "win32":
+            self.log.seek(position)
+            detail = self.log.read(LOG_TAIL_BYTES)
+        else:
+            detail = os.pread(self.log.fileno(), LOG_TAIL_BYTES, position)
         tail = detail.decode("utf-8", errors="replace").strip()
         return RuntimeError(f"MMPedestron: {reason}" + (f"\n{tail}" if tail else ""))
 

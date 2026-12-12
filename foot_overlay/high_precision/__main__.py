@@ -11,6 +11,7 @@ from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
 
+from ..runtime import app_dir
 from ..suggest import DEFAULT_CANDIDATES
 from .config import describe, load_settings, local_file, sha256
 from .offline import configure_runtime, restrict_network
@@ -18,7 +19,7 @@ from .pipeline import _job, analyze
 from .scene import DEFAULT_SCENE_MODEL, scan_scene
 
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mkv", ".mov", ".m4v", ".webm"}
-DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs/precision-mmpedestron.toml"
+DEFAULT_CONFIG = app_dir() / "configs/precision-mmpedestron.toml"
 
 
 def _resolve_device(device: str | None) -> str | None:
