@@ -16,10 +16,15 @@ def clip(path: Path) -> None:
     try:
         if not writer.isOpened():
             raise RuntimeError("Could not create smoke-test video")
-        for _ in range(FRAMES):
+        for index in range(FRAMES):
             ok, frame = capture.read()
             if not ok:
                 raise RuntimeError("Smoke-test video ended early")
+            if index == 0:
+                probe = Path("scene_probe")
+                probe.mkdir(exist_ok=True)
+                if not cv2.imwrite(str(probe / "first_frame.png"), frame):
+                    raise RuntimeError("Could not write the scene preflight image")
             writer.write(frame)
     finally:
         writer.release()

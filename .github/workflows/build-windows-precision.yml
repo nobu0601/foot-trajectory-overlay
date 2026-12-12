@@ -37,7 +37,7 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m pip install torch==2.8.0+cpu torchvision==0.23.0+cpu --index-url https://download.pytorch.org/whl/cpu
-          python -m pip install -r requirements-dev.txt -r offline/requirements-scene.txt av==16.0.1 safetensors==0.8.0 trackeval==1.3.0 pyinstaller==6.17.0
+          python -m pip install -r requirements-dev.txt -r offline/requirements-scene.txt av==16.0.1 safetensors==0.8.0 scipy==1.18.1 trackeval==1.3.0 pyinstaller==6.17.0
           python -m pip check
       - name: Regression tests
         run: python -m pytest -q
@@ -56,6 +56,11 @@ jobs:
         run: |
           Invoke-WebRequest "https://raw.githubusercontent.com/opencv/opencv/4.x/samples/data/vtest.avi" -OutFile "input.avi"
           python scripts/windows_smoke.py clip input.avi
+          $s = Start-Process -FilePath "dist/FootTrajectoryCounter/FootTrajectoryCounter.exe" -ArgumentList '--precision', 'scene', 'scene_probe', '--device', 'cpu' -Wait -PassThru
+          if ($s.ExitCode -ne 0) {
+            Get-Content "$env:LOCALAPPDATA/FootTrajectoryCounter/log.txt" -ErrorAction SilentlyContinue
+            throw "OneFormer preflight exited with $($s.ExitCode)"
+          }
           $p = Start-Process -FilePath "dist/FootTrajectoryCounter/FootTrajectoryCounter.exe" -ArgumentList '--precision', 'analyze', 'smoke.avi', '--device', 'cpu', '--scene', '--suggest' -Wait -PassThru
           Get-Content "$env:LOCALAPPDATA/FootTrajectoryCounter/log.txt" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "High-precision exe exited with $($p.ExitCode)" }

@@ -36,6 +36,8 @@ if os.environ.get("FOOT_PRECISION_BUILD") == "1":
         hiddenimports += collect_submodules(f"transformers.models.{model}")
     # Transformers discovers its lazy exports by scanning the installed .py files.
     datas += collect_data_files("transformers", include_py_files=True, includes=["**/*.py"])
+    # SciPy's legacy PyInstaller hook only lists the pre-1.18 vendoring path.
+    hiddenimports += collect_submodules("scipy._external.array_api_compat")
 
 a = Analysis(
     ["launcher.py"],
