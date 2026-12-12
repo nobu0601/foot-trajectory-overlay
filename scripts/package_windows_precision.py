@@ -32,9 +32,9 @@ def build(bundle: Path, python: str, cache: Path | None) -> None:
     for folder in ("models", "licenses", "requirements", "scripts", "foot_overlay/high_precision"):
         (bundle / folder).mkdir(parents=True, exist_ok=True)
     lock = bundle / "requirements" / MMP_REQUIREMENTS
-    # Windows wheels use the same Python ABI and detector versions. colorama is a Windows-only dependency.
+    # The embedded interpreter has no bundled setuptools, which torch.utils.cpp_extension imports.
     lock.write_text((ROOT / "offline" / MMP_REQUIREMENTS).read_text(encoding="utf-8")
-                    + "\ncolorama==0.4.6\n", encoding="utf-8")
+                    + "\ncolorama==0.4.6\nsetuptools==65.5.0\n", encoding="utf-8")
     run(python, "-m", "pip", "install", "--no-compile", "--target", str(runner / "Lib/site-packages"),
         "-r", str(lock),
         f"{TORCH_CPU}/torch-1.13.0%2Bcpu-cp310-cp310-win_amd64.whl",
