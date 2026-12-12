@@ -29,7 +29,7 @@ if not any("_C" in Path(src).name for src, _ in binaries):
 
 hiddenimports = collect_submodules("ultralytics") + ["lap", "PIL._tkinter_finder"]
 if os.environ.get("FOOT_PRECISION_BUILD") == "1":
-    for package in ("transformers", "av", "safetensors", "tokenizers", "huggingface_hub", "torchvision"):
+    for package in ("transformers", "av", "safetensors", "tokenizers", "huggingface_hub", "torchvision", "kernels"):
         datas += collect_data_files(package)
         datas += copy_metadata(package, recursive=True)
     for model in ("oneformer", "swin", "clip", "auto"):
