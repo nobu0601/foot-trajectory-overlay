@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
@@ -786,6 +787,10 @@ class Session:
         save_crossings_csv(self.dir / "crossings.csv", self.crossings, self.fps, self.lines)
         export_lines_json(self.dir / "count_lines.json", self.lines, self.width, self.height, self.video_name)
         save_image(self.dir / "count_result.png", self.render_with_summary())
+        self.save_candidate_outputs()
+
+    def save_candidate_outputs(self) -> None:
+        """Save candidate artifacts without rewriting the adopted lines and counts."""
         save_areas(self.dir / "areas.json", self.areas)
         save_flows(self.dir / "flows.json", self.gateways, self.flows)
         save_suggestions(self.dir / "suggestions.json", self.suggestions)
@@ -795,6 +800,12 @@ class Session:
         else:
             (self.dir / "suggestions.csv").unlink(missing_ok=True)
             (self.dir / "suggestions.png").unlink(missing_ok=True)
+        if self.meta.get("suggest_mode") != self.suggest_mode:
+            self.meta["suggest_mode"] = self.suggest_mode
+            with tempfile.TemporaryDirectory(dir=self.dir) as name:
+                metadata = Path(name) / "meta.json"
+                metadata.write_text(json.dumps(self.meta, ensure_ascii=False, indent=2), encoding="utf-8")
+                metadata.replace(self.dir / "meta.json")
 
     def summary_lines(self) -> list[str]:
         if not self.lines:

@@ -18,11 +18,11 @@ mp4 動画に映る人物を画像解析で追跡し、**足元の通り道（�
 `--mmpedestron` を指定して準備したオフラインバンドルのルートで、導入済みの仮想環境を有効化して実行します。MP4、AVI、MKV など、PyAV でデコードできる動画を扱います。複数ファイルや動画ディレクトリを渡せます。
 
 ```bash
-python -B -m foot_overlay.high_precision analyze \
-    -o /results /videos/entrance.mp4 /videos/hall.mkv
+bash scripts/run_ubuntu.sh analyze -o /results /videos/entrance.mp4 /videos/hall.mkv
+bash scripts/run_ubuntu.sh open /results/entrance
 ```
 
-出力は `/results/entrance` や `/results/hall` に保存されます。`-o` の省略時は動画の隣の `<ファイル名>_precision` に保存します。同じコマンドの再実行でチェックポイントを使用します。モデル、動画、設定を変更するときは新しい出力先を使うか、未編集の高精度結果に `--restart` を指定します。CPU で動作確認するときは `--device cpu` を加えます。
+出力は `/results/entrance` や `/results/hall` に保存されます。`-o` の省略時は動画の隣の `<ファイル名>_precision` に保存します。起動スクリプトは NVIDIA CUDA が使えれば `cuda:0`、使えなければ CPU を選び、同じコマンドでカウント線候補まで生成します。候補は GUI で確認して採用できます。同じコマンドの再実行で推論チェックポイントを使用します。モデル、動画、設定を変更するときは新しい出力先を使うか、未編集の高精度結果に `--restart` を指定します。デバイスを固定するには `--device cpu` や `--device cuda:0` を加えます。
 
 | 出力 | 内容 |
 | --- | --- |
@@ -32,6 +32,7 @@ python -B -m foot_overlay.high_precision analyze \
 | `overlay.png` / `first_frame.png` | 全軌跡の静止画と元映像の先頭フレーム |
 | `meta.json` / `summary.csv` | 動画・設定・モデルのハッシュと ID ごとの集計 |
 | `analysis.log` | 実行・再開・エラーのログ |
+| `suggestions.json` / `suggestions.csv` / `suggestions.png` | 候補線の座標、推定通過人数、確認画像。該当する候補がある場合に CSV と画像も出力 |
 | `raw_tracks.csv` / `detections.csv` | 補正前の追跡観測と検出器出力。End-to-End は検出器単体の CSV を生成しません |
 | `raw_mot.txt` / `tracks_mot.txt` | 評価用 MOTChallenge 枠。補正後の MOT には実測枠のみ |
 | `.analysis/` | SQLite のチェックポイント、外部モデルのログと完走済み結果 |

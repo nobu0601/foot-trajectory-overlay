@@ -159,6 +159,25 @@ def test_analyze_selects_the_default_mmpedestron_preset(monkeypatch: pytest.Monk
     assert cli.main(["analyze", "person.mp4", "--device", "cpu"]) == 0
 
 
+def test_analyze_saves_candidates_without_creating_adopted_lines(tmp_path: Path, offline_stub: None) -> None:
+    from foot_overlay.high_precision import __main__ as cli
+
+    video = clip(tmp_path / "candidate.mp4")
+    (tmp_path / "predictions.txt").write_text("1,1,20,30,20,40,0.9,-1,-1,-1\n", encoding="utf-8")
+    config = tmp_path / "mot.toml"
+    config.write_text('device = "cpu"\n[end_to_end]\nbackend = "mot_file"\n'
+                      '[end_to_end.assets]\npredictions = "predictions.txt"\n', encoding="utf-8")
+    output = tmp_path / "output"
+    argv = ["analyze", str(video), "-o", str(output), "--config", str(config), "--no-scene",
+            "--suggest", "--suggest-mode", "area"]
+    assert cli.main(argv) == 0
+    result = output / video.stem
+    assert json.loads((result / "suggestions.json").read_text(encoding="utf-8")) == {"suggestions": []}
+    assert Session(result).suggest_mode == "area"
+    assert not (result / "lines.json").exists()
+    assert cli.main([*argv, "--restart"]) == 0
+
+
 def test_network_filter_is_enforced_in_children() -> None:
     code = """
 import subprocess, sys

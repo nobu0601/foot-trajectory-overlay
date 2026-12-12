@@ -124,7 +124,7 @@ def count_with_lines(result_dir: Path, line_args: list[str], args: argparse.Name
         print(f"  {text}")
 
 
-def suggest(result_dir: Path, n_candidates: int, mode: str = "flow") -> None:
+def suggest(result_dir: Path, n_candidates: int, mode: str = "flow", *, candidates_only: bool = False) -> None:
     session = Session(result_dir)
     session.set_suggest_mode(mode)
     if mode == "flow":
@@ -144,7 +144,10 @@ def suggest(result_dir: Path, n_candidates: int, mode: str = "flow") -> None:
     if session.suspects:
         print(f"  誤判定らしい追跡線 {len(session.suspects)}本（ID: {', '.join(map(str, sorted(session.suspects)))}）が通らない位置に引きます")
     session.suggestions = session.compute_suggestions(n_candidates=n_candidates)
-    session.save()
+    if candidates_only:
+        session.save_candidate_outputs()
+    else:
+        session.save()
     if session.suggest_mode == "flow":
         groups = [(f"F{i + 1}（{f.label}）: 人流の人 {f.people}人", i, "flow_index") for i, f in enumerate(session.flows)]
     else:
@@ -162,7 +165,10 @@ def suggest(result_dir: Path, n_candidates: int, mode: str = "flow") -> None:
                 f"    候補{sg.rank}: ({ln.x1:.0f},{ln.y1:.0f})-({ln.x2:.0f},{ln.y2:.0f})  {detail}"
                 f" 信頼度 {sg.reliability:.0f}点 {sg.grade}"
             )
-    print(f"  保存先: {result_dir / 'suggestions.png'}")
+    if session.suggestions:
+        print(f"  保存先: {result_dir / 'suggestions.png'}")
+    else:
+        print(f"  利用できる候補線がありません。保存先: {result_dir / 'suggestions.json'}")
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -39,9 +39,11 @@ source ~/foot-precision-venv/bin/activate
 export PYTHONDONTWRITEBYTECODE=1
 
 nvidia-smi
-bash scripts/check_environment.sh
+bash scripts/run_ubuntu.sh check
 bash scripts/smoke_test.sh configs/precision-mmpedestron.toml /videos/person-short.mp4 /results/smoke
 ```
+
+通常の実行は `bash scripts/run_ubuntu.sh analyze -o /results /videos/hall.mp4`。追跡とシーン認識のあとにカウント線候補を保存する。`bash scripts/run_ubuntu.sh open /results/hall` で GUI のエディターを開いて候補を確認し、採用する。候補生成を省略するには `--no-suggest`、エリアから探すには `--suggest-mode area` を解析コマンドに指定する。
 
 venv のパスは利用者が書き込める場所を選ぶ。MMPedestron の依存関係は本体 venv 配下の `mmpedestron/` に導入される。CPU で確認する場合は最後の2コマンドに `--device cpu` を加える。スモークテストは人物の足元が画面内にはっきり映る短い動画を使い、追跡件数、必須ファイル、既存セッション互換、解像度・FPS・表示時刻・フレーム数を検証する。MMPedestron は CPU で検証済み。CUDA 11.7 と MMCV の GPU 演算は実機未検証で、対応する GPU で `check` とスモークテストを実行する。旧バンドルでは `--config configs/precision-yolo.toml` など既存の構成を指定できる。
 

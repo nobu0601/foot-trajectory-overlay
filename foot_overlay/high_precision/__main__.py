@@ -11,13 +11,23 @@ from collections import Counter
 from contextlib import ExitStack
 from pathlib import Path
 
+from ..suggest import DEFAULT_CANDIDATES
 from .config import describe, load_settings, local_file, sha256
-from .offline import configure_runtime
-from .pipeline import analyze
+from .offline import configure_runtime, restrict_network
+from .pipeline import _job, analyze
 from .scene import DEFAULT_SCENE_MODEL, scan_scene
 
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mkv", ".mov", ".m4v", ".webm"}
 DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs/precision-mmpedestron.toml"
+
+
+def _resolve_device(device: str | None) -> str | None:
+    if device != "auto":
+        return device
+    restrict_network()
+    import torch
+
+    return "cuda:0" if torch.cuda.is_available() else "cpu"
 
 
 def _inputs(items: list[Path]) -> list[Path]:
@@ -94,6 +104,12 @@ def _batch(args: argparse.Namespace) -> int:
             if use_scene:
                 print(f"柱・通路を解析中 {video.name}", flush=True)
                 scan_scene(directory, scene_model, settings.device, video=video)
+            if args.suggest:
+                from ..__main__ import suggest
+
+                with _job(directory) as logger:
+                    suggest(directory, DEFAULT_CANDIDATES, args.suggest_mode, candidates_only=True)
+                    logger.info("カウント線候補を保存")
             print(f"完了 {meta['frames']} フレーム、{meta['results']['track_ids']} ID", flush=True)
         except Exception as exc:
             print(f"{video}: {exc}", file=sys.stderr)
@@ -133,11 +149,16 @@ def main(argv: list[str] | None = None) -> int:
     analysis.add_argument("--scene", action=argparse.BooleanOptionalAction,
                           help="柱・通路を解析（省略時はローカルモデルがある場合に有効）")
     analysis.add_argument("--scene-model", type=Path, help="ローカルの ADE20K モデルディレクトリ")
+    analysis.add_argument("--suggest", action=argparse.BooleanOptionalAction, default=False,
+                          help="解析結果からカウント線候補を一括生成")
+    analysis.add_argument("--suggest-mode", choices=("flow", "area"), default="flow")
     scene = sub.add_parser("scene", help="解析済みセッションの柱・通路を検知")
     scene.add_argument("session", type=Path)
     scene.add_argument("--video", type=Path, help="解析時の元動画。省略時は first_frame.png を使用")
     scene.add_argument("--model", type=Path, default=DEFAULT_SCENE_MODEL)
-    scene.add_argument("--device", default="cpu", help="cpu または cuda:0 など")
+    scene.add_argument("--device", default="cpu", help="cpu、cuda:0、または auto")
+    editor = sub.add_parser("open", help="解析済みの結果をカウント線エディターで開く")
+    editor.add_argument("session", type=Path)
     comparison = sub.add_parser("compare", help="同一動画の設定を比較")
     comparison.add_argument("video", type=Path)
     comparison.add_argument("--out-dir", "-o", type=Path, required=True)
@@ -149,11 +170,19 @@ def main(argv: list[str] | None = None) -> int:
         else:
             command.add_argument("--config", type=Path, default=DEFAULT_CONFIG,
                                  help="モデルの設定ファイル（省略時は MMPedestron + OC-SORT）")
-        command.add_argument("--device", help="設定を cpu または cuda:0 などで上書き")
+        command.add_argument("--device", help="設定を cpu、cuda:0、または auto で上書き")
         if command is not check:
             command.add_argument("--restart", action="store_true", help="保存済み推論を最初からやり直す")
     args = parser.parse_args(argv)
     try:
+        if args.command == "open":
+            from ..app import main as app_main
+
+            local_file(args.session / "tracks.csv")
+            local_file(args.session / "first_frame.png")
+            restrict_network()
+            return app_main([str(args.session.resolve())])
+        args.device = _resolve_device(args.device)
         if args.command == "check":
             _check(args.config, args.device)
         elif args.command == "compare":
