@@ -19,6 +19,7 @@ jobs:
     env:
       FOOT_PRECISION_BUILD: "1"
       PYTHONUTF8: "1"
+      TRANSFORMERS_VERBOSITY: debug
       OMP_NUM_THREADS: "2"
       MKL_NUM_THREADS: "2"
       PYTHONDONTWRITEBYTECODE: "1"

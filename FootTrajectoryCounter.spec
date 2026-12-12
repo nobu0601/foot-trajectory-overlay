@@ -34,6 +34,8 @@ if os.environ.get("FOOT_PRECISION_BUILD") == "1":
         datas += copy_metadata(package, recursive=True)
     for model in ("oneformer", "swin", "clip", "auto"):
         hiddenimports += collect_submodules(f"transformers.models.{model}")
+    # Transformers discovers its lazy exports by scanning the installed .py files.
+    datas += collect_data_files("transformers", include_py_files=True, includes=["**/*.py"])
 
 a = Analysis(
     ["launcher.py"],
