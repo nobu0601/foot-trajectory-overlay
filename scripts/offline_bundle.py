@@ -195,7 +195,7 @@ def build(args: argparse.Namespace) -> None:
             "--extra-index-url", f"https://download.pytorch.org/whl/{args.profile}",
             *requirements, "-d", str(bundle / "wheels"))
         assets = json.loads((ROOT / "offline/assets.json").read_text(encoding="utf-8"))
-        groups = ["rfdetr", "yolo", "reid", *(["motip"] if args.motip else [])]
+        groups = ["rfdetr", "yolo", "fast_cpu", "reid", *(["motip"] if args.motip else [])]
         if args.scene:
             groups.append("scene")
         for group in groups:

@@ -62,6 +62,8 @@ def find_suspects(
 ) -> dict[int, list[str]]:
     """誤判定らしい追跡ID → 理由のキー（REASONS のキー）の一覧。"""
     cfg = settings or SuspectSettings()
+    if not (cfg.jump_on or cfg.zigzag_on or cfg.offpath_on):
+        return {}
     size = max(width, height)
     out: dict[int, list[str]] = {}
 

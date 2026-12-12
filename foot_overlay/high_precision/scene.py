@@ -151,7 +151,7 @@ def _write_preview(directory: Path, first: Frame, labels: Mask) -> None:
 
 
 def scan_scene(directory: Path, model: Path, device: str, *, video: Path | None = None,
-               preview: bool = True) -> dict[str, Any]:
+               preview: bool = True, single_frame: bool = False) -> dict[str, Any]:
     directory = directory.resolve()
     first_path = local_file(directory / "first_frame.png")
     model = model.resolve(strict=True)
@@ -167,7 +167,8 @@ def scan_scene(directory: Path, model: Path, device: str, *, video: Path | None 
             raise ValueError("元映像の SHA-256 が解析時と一致しません")
         if video is not None and not meta.get("video_sha256") and meta.get("video", video.name) != video.name:
             raise ValueError("元映像のファイル名が解析時と一致しません")
-        indices = np.linspace(0, count - 1, min(SAMPLE_COUNT, count), dtype=int).tolist()
+        samples = 1 if single_frame else SAMPLE_COUNT
+        indices = np.linspace(0, count - 1, min(samples, count), dtype=int).tolist()
         assets = {path.name: sha256(path) for path in sorted(model.iterdir())
                   if path.is_file() and path.suffix in {".json", ".safetensors", ".bin", ".txt", ".model"}}
         fingerprint = {

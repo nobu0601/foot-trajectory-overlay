@@ -286,7 +286,7 @@ def suggest_lines(
         candidates = flow_candidates(area, normal_xy, width, height, n_candidates)
     scene_support = np.zeros(len(candidates))
     if scene_layout is not None:
-        candidates, scene_support = split_candidates(candidates, scene_layout)
+        candidates, scene_support = split_candidates(candidates, scene_layout, green_only=area.from_scene)
     if len(candidates) == 0:
         return []
     poly = area.points()
@@ -365,7 +365,7 @@ def suggest_lines(
         if alt is not None and scene_layout is not None:
             alt = np.rint(alt)
             value = passage_support(alt, scene_layout)
-            if value is None or not np.any(alt[:2] != alt[2:]):
+            if value is None or (area.from_scene and value < 1.) or not np.any(alt[:2] != alt[2:]):
                 alt = None
             else:
                 alt_support = value

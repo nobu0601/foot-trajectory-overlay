@@ -23,6 +23,7 @@ from .scene import DEFAULT_SCENE_MODEL, scan_scene
 
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mkv", ".mov", ".m4v", ".webm"}
 DEFAULT_CONFIG = app_dir() / "configs/precision-mmpedestron.toml"
+FAST_CONFIG = app_dir() / "configs/precision-fast-cpu.toml"
 
 
 def _resolve_device(device: str | None) -> str | None:
@@ -83,6 +84,10 @@ def _check(config: Path, device: str | None) -> None:
 
 
 def _batch(args: argparse.Namespace) -> int:
+    if args.fast and args.config != DEFAULT_CONFIG:
+        raise ValueError("--fast と --config は同時に指定できません")
+    if args.fast:
+        args.config = FAST_CONFIG
     settings = load_settings(args.config, args.device)
     if args.compact:
         settings = replace(settings, outputs=frozenset({"overlay.png"}))
@@ -103,7 +108,9 @@ def _batch(args: argparse.Namespace) -> int:
     for video, name in zip(sources, names, strict=True):
         if collisions[name] > 1:
             name += "_" + hashlib.sha256(str(video).encode()).hexdigest()[:10]
-        suffix = "_precision_compact" if args.compact else "_precision"
+        suffix = "_precision_fast" if args.fast else "_precision"
+        if args.compact:
+            suffix += "_compact"
         directory = (args.out_dir / name if args.out_dir else video.with_name(f"{video.name}{suffix}")).resolve()
         state = compact_state(directory) if args.compact else directory
         try:
@@ -119,7 +126,8 @@ def _batch(args: argparse.Namespace) -> int:
                            compact_output=directory if args.compact else None)
             if use_scene:
                 print(f"柱・通路を解析中 {video.name}", flush=True)
-                scan_scene(state, scene_model, settings.device, video=video, preview=not args.compact)
+                scan_scene(state, scene_model, settings.device, video=video, preview=not args.compact,
+                           single_frame=args.fast)
             if args.suggest or args.compact:
                 with _job(state) as logger:
                     if args.suggest:
@@ -186,6 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     analysis.add_argument("inputs", type=Path, nargs="+")
     analysis.add_argument("--out-dir", "-o", type=Path)
     analysis.add_argument("--compact", action="store_true", help="結果は履歴CSV・追跡画像・カウント線JSONのみ")
+    analysis.add_argument("--fast", action="store_true", help="速度優先のCPUモデルを使用")
     analysis.add_argument("--scene", action=argparse.BooleanOptionalAction,
                           help="柱・通路を解析（省略時はローカルモデルがある場合に有効）")
     analysis.add_argument("--scene-model", type=Path, help="ローカルの ADE20K モデルディレクトリ")

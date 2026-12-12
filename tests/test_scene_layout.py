@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from foot_overlay.areas import Area
+from foot_overlay.areas import Area, scene_areas
 from foot_overlay.scene_layout import (
     COLUMN,
     LAYOUT_FILE,
@@ -66,3 +66,15 @@ def test_majority_preserves_occluded_and_unobserved_pixels() -> None:
     assert vote_layout(iter(samples), (1, 3)).tolist() == [[PASSAGE, COLUMN, UNKNOWN]]
     with pytest.raises(ValueError, match="解像度"):
         vote_layout(iter(samples), (3, 1))
+
+
+def test_green_surface_drives_candidate_areas_and_clips_lines() -> None:
+    layout = np.zeros((100, 150), dtype=np.uint8)
+    layout[20:81, 30:121] = PASSAGE
+    layout[45:56, 70:76] = COLUMN
+    areas = scene_areas(layout)
+    assert len(areas) == 1 and areas[0].from_scene
+    assert areas[0].contains(50, 50) and not areas[0].contains(5, 50)
+    segments, support = split_candidates(np.array([[0, 50, 149, 50]]), layout, green_only=True)
+    assert segments.tolist() == [[30, 50, 69, 50], [76, 50, 120, 50]]
+    assert support.tolist() == [1, 1]

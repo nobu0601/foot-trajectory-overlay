@@ -207,6 +207,8 @@ def test_compact_outputs_reopen_and_keep_adopted_lines(tmp_path: Path, offline_s
     assert {path.name for path in result.iterdir()} == expected
     assert not list(result.rglob("checkpoint.sqlite3*"))
     session = Session(result)
+    assert not (session.suspect_settings.jump_on or session.suspect_settings.zigzag_on
+                or session.suspect_settings.offpath_on)
     assert session.add_line(CountLine(50, 0, 50, 118))
     session.save()
     assert Session(result).lines == session.lines

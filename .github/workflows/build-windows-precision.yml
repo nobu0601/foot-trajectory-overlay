@@ -65,6 +65,10 @@ jobs:
           Get-Content "$env:LOCALAPPDATA/FootTrajectoryCounter/log.txt" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "High-precision exe exited with $($p.ExitCode)" }
           python scripts/windows_smoke.py verify smoke.avi_precision_compact
+          $p = Start-Process -FilePath "dist/FootTrajectoryCounter/FootTrajectoryCounter.exe" -ArgumentList '--precision', 'analyze', 'smoke.avi', '--fast', '--scene', '--suggest', '--suggest-mode', 'area', '--compact' -Wait -PassThru
+          Get-Content "$env:LOCALAPPDATA/FootTrajectoryCounter/log.txt" -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { throw "Fast CPU exe exited with $($p.ExitCode)" }
+          python scripts/windows_smoke.py verify smoke.avi_precision_fast_compact --detector yolo
           python scripts/offline_bundle.py verify dist/FootTrajectoryCounter
       - uses: actions/upload-artifact@v4
         with:

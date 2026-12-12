@@ -31,7 +31,7 @@ def clip(path: Path) -> None:
         capture.release()
 
 
-def verify(path: Path) -> None:
+def verify(path: Path, detector: str) -> None:
     expected = {".analysis", "tracks.csv", "overlay.png", "count_lines.json"}
     if {entry.name for entry in path.iterdir()} != expected:
         raise RuntimeError("Unexpected public files in compact result")
@@ -44,7 +44,7 @@ def verify(path: Path) -> None:
     if metadata["frames"] != FRAMES or not metadata["results"]["track_ids"]:
         raise RuntimeError("The executable did not track pedestrians through the full clip")
     config = metadata["configuration"]
-    if (config["detector"]["backend"], config["tracker"]["backend"]) != ("mmpedestron", "ocsort"):
+    if (config["detector"]["backend"], config["tracker"]["backend"]) != (detector, "ocsort"):
         raise RuntimeError("Unexpected detector or tracker")
 
 
@@ -52,5 +52,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("clip", "verify"))
     parser.add_argument("path", type=Path)
+    parser.add_argument("--detector", default="mmpedestron")
     args = parser.parse_args()
-    (clip if args.mode == "clip" else verify)(args.path)
+    if args.mode == "clip":
+        clip(args.path)
+    else:
+        verify(args.path, args.detector)

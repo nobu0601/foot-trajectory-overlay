@@ -80,14 +80,14 @@ def passage_support(line: NDArray, layout: Mask) -> float | None:
     return None if np.any(labels == COLUMN) else float(np.mean(labels == PASSAGE))
 
 
-def split_candidates(candidates: NDArray, layout: Mask) -> tuple[NDArray, NDArray]:
+def split_candidates(candidates: NDArray, layout: Mask, *, green_only: bool = False) -> tuple[NDArray, NDArray]:
     """Keep each usable part of a line on either side of a column."""
     output, support = [], []
     min_length = MIN_SPLIT_LENGTH_RATIO * max(layout.shape)
     for line in candidates:
         line = np.rint(line)
         points, labels = _samples(line, layout)
-        usable = labels != COLUMN
+        usable = (labels == PASSAGE) if green_only else (labels != COLUMN)
         if usable.all():
             if np.any(line[:2] != line[2:]):
                 output.append(line)
@@ -99,7 +99,7 @@ def split_candidates(candidates: NDArray, layout: Mask) -> tuple[NDArray, NDArra
             segment = np.rint(points[[first, stop - 1]]).reshape(4)
             if np.linalg.norm(segment[2:] - segment[:2]) >= min_length:
                 value = passage_support(segment, layout)
-                if value is not None:
+                if value is not None and (not green_only or value == 1.):
                     output.append(segment)
                     support.append(value)
     return np.asarray(output, dtype=float).reshape(-1, 4), np.asarray(support, dtype=float)

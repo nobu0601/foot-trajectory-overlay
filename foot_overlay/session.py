@@ -37,12 +37,12 @@ from .counting import (
     save_crossings_csv,
     save_lines,
 )
-from .areas import Area, detect_areas, load_areas, people_in_area, save_areas
+from .areas import Area, detect_areas, load_areas, people_in_area, save_areas, scene_areas
 from .compact import session_state
 from .drawing import default_line_width, draw_overlay, filter_short_tracks, smooth
 from .evaluate import REPEAT_SEC, LineEvaluation, evaluate_line
 from .export import save_image, save_tracks_csv
-from .scene_layout import LAYOUT_FILE, OVERLAY_FILE, draw_layout, load_layout, passage_support
+from .scene_layout import LAYOUT_FILE, OVERLAY_FILE, PASSAGE, draw_layout, load_layout, passage_support
 from .suspects import SuspectSettings, find_suspects
 from .textdraw import put_texts, text_size
 from .suggest import DEFAULT_CANDIDATES, Suggestion, save_suggestions_csv, suggest_lines
@@ -189,7 +189,9 @@ class Session:
         # 誤判定らしい追跡線。利用者が「誤判定ではない」と戻したIDは suspect_ok に入る
         self._suspects_found: dict[int, list[str]] | None = None
         self.suspect_ok: set[int] = {int(t) for t in self.meta.get("suspect_ok", [])}
-        self.suspect_settings = SuspectSettings.from_dict(self.meta.get("suspect_settings"))
+        initial_suspects = SuspectSettings(jump_on=False, zigzag_on=False, offpath_on=False)
+        defaults = initial_suspects.to_dict() if self.compact else None
+        self.suspect_settings = SuspectSettings.from_dict(self.meta.get("suspect_settings", defaults))
         # 同じ人がこの秒数以内に線をまたぎ直したら「重複」とみなす（画面で変えられる）
         self.repeat_sec: float = float(self.meta.get("repeat_sec", REPEAT_SEC))
 
@@ -391,7 +393,8 @@ class Session:
         return self._tracks_xy
 
     def auto_detect_areas(self) -> None:
-        self.areas = detect_areas(self.tracks_xy, self.width, self.height)
+        green = scene_areas(self.scene_layout) if self.scene_layout is not None else []
+        self.areas = green or detect_areas(self.tracks_xy, self.width, self.height)
         self.suggestions = []
         self.recount()  # すり抜けの評価はエリアの縁まで見るので、エリアが変わったら評価し直す
 
@@ -422,6 +425,7 @@ class Session:
 
     def area_changed(self, index: int) -> None:
         """エリアの形が変わったら、そのエリアの古い候補は消す。"""
+        self.areas[index].from_scene = False
         self.suggestions = [sg for sg in self.suggestions if sg.area_index != index]
         self.recount()
 
@@ -468,6 +472,8 @@ class Session:
             if should_stop is not None and should_stop():
                 break
             people = self.area_people(i)
+            if area.from_scene and not people:
+                continue
 
             def area_progress(done, total, i=i):
                 if progress is not None:
@@ -498,7 +504,9 @@ class Session:
         results: list[Suggestion] = []
         # 線は人流の向きに合わせ、全員が歩く通路（誤判定らしい線は除く）の縁から縁まで引く
         normal_xy = {t: xy for t, xy in self.tracks_xy.items() if t not in self.suspects}
-        region = walk_mask(normal_xy, self.width, self.height)
+        green = self.scene_layout == PASSAGE if self.scene_layout is not None else None
+        from_scene = green is not None and bool(green.any())
+        region = green.astype(np.uint8) if from_scene else walk_mask(normal_xy, self.width, self.height)
         for i, flow in enumerate(list(self.flows)):
             if should_stop is not None and should_stop():
                 break
@@ -516,7 +524,7 @@ class Session:
                     raise SuggestionCancelled()
 
             found = suggest_lines(
-                Area(kind="passage", polygon=polygon),
+                Area(kind="passage", polygon=polygon, from_scene=from_scene),
                 -1,
                 self.tracks,
                 self.width,

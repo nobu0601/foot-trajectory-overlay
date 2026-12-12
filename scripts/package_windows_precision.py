@@ -43,7 +43,7 @@ def build(bundle: Path, python: str, cache: Path | None) -> None:
 
     assets = json.loads((ROOT / "offline/assets.json").read_text(encoding="utf-8"))
     package_mmpedestron_assets(bundle, "windows-cpu", cache, assets["mmpedestron"][0], lock)
-    for asset in assets["scene"]:
+    for asset in assets["scene"] + assets["fast_cpu"]:
         fetch(bundle, *asset, cache)
     for relative in ("scripts/run_mmpedestron.py", "foot_overlay/high_precision/offline.py"):
         shutil.copyfile(ROOT / relative, bundle / relative)

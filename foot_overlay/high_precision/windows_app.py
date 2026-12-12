@@ -25,6 +25,9 @@ def main(args: list[str]) -> int:
     panel.grid(sticky="nsew")
     status = tk.StringVar(value="動画を選ぶと、人物追跡と柱・通路検知を実行します。")
     ttk.Label(panel, textvariable=status, wraplength=470).grid(columnspan=2, sticky="w", pady=(0, 16))
+    mode = tk.StringVar(value="速度優先")
+    model_choice = ttk.Combobox(panel, textvariable=mode, values=("速度優先", "検出精度優先"), state="readonly")
+    model_choice.grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 12))
     process: subprocess.Popen | None = None
     result: Path | None = None
 
@@ -40,15 +43,25 @@ def main(args: list[str]) -> int:
 
     def run(video: Path) -> None:
         nonlocal process
-        output = video.with_name(f"{video.name}_precision_compact")
+        fast = mode.get() == "速度優先"
+        suffix = "_precision_fast_compact" if fast else "_precision_compact"
+        output = video.with_name(f"{video.name}{suffix}")
+        command = [sys.executable, "--precision", "analyze", str(video), "--device", "cpu",
+                   "--scene", "--suggest", "--suggest-mode", "area", "--compact"]
+        if fast:
+            command.append("--fast")
+        env = os.environ.copy()
+        threads = str(min(4, os.cpu_count() or 1))
+        env.setdefault("OMP_NUM_THREADS", threads)
+        env.setdefault("MKL_NUM_THREADS", threads)
         try:
-            process = subprocess.Popen([sys.executable, "--precision", "analyze", str(video),
-                                        "--device", "cpu", "--scene", "--suggest", "--compact"])
+            process = subprocess.Popen(command, env=env)
         except OSError as exc:
             messagebox.showerror(title, str(exc), parent=window)
             return
         analyze_button.state(["disabled"])
         open_button.state(["disabled"])
+        model_choice.state(["disabled"])
         status.set(f"解析中 {video.name}\nCPUで全フレームを処理するため、時間がかかります。")
         active = process
 
@@ -64,6 +77,7 @@ def main(args: list[str]) -> int:
                 return
             analyze_button.state(["!disabled"])
             open_button.state(["!disabled"])
+            model_choice.state(["!disabled"])
             log = Path(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()) / "FootTrajectoryCounter/log.txt"
             status.set(f"解析に失敗しました。ログ {log}")
 
@@ -82,10 +96,10 @@ def main(args: list[str]) -> int:
             process.terminate()
         window.destroy()
 
-    analyze_button = ttk.Button(panel, text="動画を選んで高精度解析", command=choose_video)
-    analyze_button.grid(row=1, column=0, padx=(0, 8), sticky="w")
+    analyze_button = ttk.Button(panel, text="動画を選んで解析", command=choose_video)
+    analyze_button.grid(row=2, column=0, padx=(0, 8), sticky="w")
     open_button = ttk.Button(panel, text="解析済みの結果を開く", command=choose_result)
-    open_button.grid(row=1, column=1, sticky="w")
+    open_button.grid(row=2, column=1, sticky="w")
     window.protocol("WM_DELETE_WINDOW", close)
     if initial is not None:
         window.after(0, run, initial)
