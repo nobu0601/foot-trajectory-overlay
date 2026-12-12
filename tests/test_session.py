@@ -3,7 +3,9 @@ import json
 import numpy as np
 
 from foot_overlay.counting import CountLine
+from foot_overlay.scene_layout import COLUMN, PASSAGE, frame_digest, save_layout
 from foot_overlay.session import Session, write_result
+from foot_overlay.suggest import Suggestion
 from foot_overlay.tracking import TrackingResult, TrackPoint
 
 
@@ -37,6 +39,24 @@ def test_session_counts_and_saves(tmp_path):
     s2 = Session(out)
     assert len(s2.lines) == 1 and s2.line_width == 7
     assert s2.counts[0].total == 2
+
+
+def test_scene_layout_filters_saved_candidates_but_preserves_adopted_lines(tmp_path):
+    out = make_result_dir(tmp_path)
+    session = Session(out)
+    blocked = CountLine(150, 0, 150, 199)
+    clear = CountLine(190, 0, 190, 199)
+    assert session.add_line(blocked)
+    session.suggestions = [Suggestion(0, 1, blocked, 2, 0, 2), Suggestion(0, 2, clear, 2, 0, 2)]
+    session.save()
+
+    layout = np.full((200, 300), PASSAGE, dtype=np.uint8)
+    layout[:80, 140:160] = COLUMN
+    save_layout(out, layout, {"first_frame_sha256": frame_digest(out)})
+    reopened = Session(out)
+    assert reopened.lines == [blocked]
+    assert reopened.counts[0].total == 2
+    assert [suggestion.line for suggestion in reopened.suggestions] == [clear]
 
 
 def test_line_width_changes_overlay(tmp_path):

@@ -22,6 +22,7 @@ MOTIP_COMMIT = "ffc0e905ac196a603027eca8d18fb0dff48c8bcc"
 MMP_URL = "https://github.com/BubblyYi/MMPedestron.git"
 MMP_COMMIT = "6e0beccedff6d436c7d8ad7b0bf3620788e85761"
 MMP_REQUIREMENTS = "requirements-mmpedestron.txt"
+SCENE_REQUIREMENTS = "requirements-scene.txt"
 MANIFEST = "SHA256SUMS"
 
 
@@ -179,13 +180,17 @@ def build(args: argparse.Namespace) -> None:
         for folder in ("wheels", "licenses", "requirements"):
             (bundle / folder).mkdir(parents=True)
         lock = f"requirements-{args.profile}.txt"
-        for item in ("requirements-common.txt", lock):
+        locks = [lock, *([SCENE_REQUIREMENTS] if args.scene else [])]
+        for item in ("requirements-common.txt", *locks):
             shutil.copyfile(ROOT / "offline" / item, bundle / "requirements" / item)
+        requirements = [arg for item in locks for arg in ("-r", str(bundle / "requirements" / item))]
         run(sys.executable, "-m", "pip", "download", "--only-binary=:all:",
             "--extra-index-url", f"https://download.pytorch.org/whl/{args.profile}",
-            "-r", str(bundle / "requirements" / lock), "-d", str(bundle / "wheels"))
+            *requirements, "-d", str(bundle / "wheels"))
         assets = json.loads((ROOT / "offline/assets.json").read_text(encoding="utf-8"))
         groups = ["rfdetr", "yolo", "reid", *(["motip"] if args.motip else [])]
+        if args.scene:
+            groups.append("scene")
         for group in groups:
             for relative, url, digest in assets[group]:
                 fetch(bundle, relative, url, digest, args.assets_cache)
@@ -223,6 +228,7 @@ def main() -> None:
     create.add_argument("--profile", choices=("cpu", "cu128"), default="cu128")
     create.add_argument("--motip", action="store_true")
     create.add_argument("--mmpedestron", action="store_true")
+    create.add_argument("--scene", action="store_true", help="柱・通路検知用の OneFormer と依存関係を含める")
     create.add_argument("--assets-cache", type=Path)
     create.add_argument("--include", action="append", default=[], help="bundle/relative/path=/local/file")
     check = sub.add_parser("verify")

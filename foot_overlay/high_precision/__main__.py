@@ -14,6 +14,7 @@ from pathlib import Path
 from .config import describe, load_settings, local_file, sha256
 from .offline import configure_runtime
 from .pipeline import analyze
+from .scene import DEFAULT_SCENE_MODEL, scan_scene
 
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mkv", ".mov", ".m4v", ".webm"}
 DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs/precision-mmpedestron.toml"
@@ -71,6 +72,12 @@ def _batch(args: argparse.Namespace) -> int:
     settings = load_settings(args.config, args.device)
     metadata = describe(settings)
     sources = _inputs(args.inputs)
+    scene_model = args.scene_model or DEFAULT_SCENE_MODEL
+    use_scene = args.scene if args.scene is not None else (
+        args.scene_model is not None or scene_model.is_dir()
+    )
+    if use_scene and not (scene_model / "config.json").is_file():
+        raise ValueError(f"シーンモデルがありません。--scene 付きのバンドルまたは --scene-model を指定してください: {scene_model}")
     if len(sources) != 1 and settings.end_to_end and settings.end_to_end.backend == "mot_file":
         raise ValueError("mot_file は1動画ずつ指定してください")
     stems = Counter(video.stem for video in sources)
@@ -84,6 +91,9 @@ def _batch(args: argparse.Namespace) -> int:
         try:
             print(f"解析中 {video} → {directory}", flush=True)
             meta = analyze(video, directory, settings, restart=args.restart, configuration_metadata=metadata)
+            if use_scene:
+                print(f"柱・通路を解析中 {video.name}", flush=True)
+                scan_scene(directory, scene_model, settings.device, video=video)
             print(f"完了 {meta['frames']} フレーム、{meta['results']['track_ids']} ID", flush=True)
         except Exception as exc:
             print(f"{video}: {exc}", file=sys.stderr)
@@ -120,6 +130,14 @@ def main(argv: list[str] | None = None) -> int:
     analysis = sub.add_parser("analyze", help="動画の全フレームを解析")
     analysis.add_argument("inputs", type=Path, nargs="+")
     analysis.add_argument("--out-dir", "-o", type=Path)
+    analysis.add_argument("--scene", action=argparse.BooleanOptionalAction,
+                          help="柱・通路を解析（省略時はローカルモデルがある場合に有効）")
+    analysis.add_argument("--scene-model", type=Path, help="ローカルの ADE20K モデルディレクトリ")
+    scene = sub.add_parser("scene", help="解析済みセッションの柱・通路を検知")
+    scene.add_argument("session", type=Path)
+    scene.add_argument("--video", type=Path, help="解析時の元動画。省略時は first_frame.png を使用")
+    scene.add_argument("--model", type=Path, default=DEFAULT_SCENE_MODEL)
+    scene.add_argument("--device", default="cpu", help="cpu または cuda:0 など")
     comparison = sub.add_parser("compare", help="同一動画の設定を比較")
     comparison.add_argument("video", type=Path)
     comparison.add_argument("--out-dir", "-o", type=Path, required=True)
@@ -140,6 +158,9 @@ def main(argv: list[str] | None = None) -> int:
             _check(args.config, args.device)
         elif args.command == "compare":
             _compare(args)
+        elif args.command == "scene":
+            scan_scene(args.session, args.model, args.device, video=args.video)
+            print(f"柱・通路の検知結果 {args.session / 'scene_overlay.png'}")
         else:
             return _batch(args)
     except KeyboardInterrupt:

@@ -22,6 +22,7 @@ import numpy as np
 from .areas import Area
 from .counting import CountLine, count_lines
 from .drawing import smooth
+from .scene_layout import Mask, passage_support, split_candidates
 from .tracking import TrackPoint
 
 DEFAULT_CANDIDATES = 20000
@@ -262,6 +263,7 @@ def suggest_lines(
     repeat_sec: float = REPEAT_SEC,
     candidates: np.ndarray | None = None,
     target_ids: set[int] | None = None,
+    scene_layout: Mask | None = None,
 ) -> list[Suggestion]:
     """1つのエリアについて、カウント線の候補を最大 top_k 本返す。
 
@@ -282,6 +284,9 @@ def suggest_lines(
     normal_xy = {tid: xy for tid, xy in tracks_xy.items() if tid not in suspects}
     if candidates is None:
         candidates = flow_candidates(area, normal_xy, width, height, n_candidates)
+    scene_support = np.zeros(len(candidates))
+    if scene_layout is not None:
+        candidates, scene_support = split_candidates(candidates, scene_layout)
     if len(candidates) == 0:
         return []
     poly = area.points()
@@ -313,10 +318,12 @@ def suggest_lines(
     # 1段目: 高速評価の上位だけ残す（揺れによる見かけの交差を含むので、人数を重視して選ぶ）
     #   人数が同じ線は大量にあるので、同じあたりの線ばかりにならないよう位置を散らして残す
     separation = max(10.0, 0.2 * np.sqrt(area.polygon_area()))
-    pre_order = idx_allowed[np.lexsort(((total - people)[idx_allowed], -people[idx_allowed]))]
+    pre_order = idx_allowed[np.lexsort((-scene_support[idx_allowed],
+                                        (total - people)[idx_allowed], -people[idx_allowed]))]
     all_mids = (candidates[:, 0:2] + candidates[:, 2:4]) / 2
     pool = _spread(pre_order, all_mids, separation / 8, RESCORE)
     candidates = candidates[pool]
+    scene_support = scene_support[pool]
     # 2段目: 実際のカウント処理と同じ方法で数え直す
     normal_tracks = {t: tracks[t] for t in target_xy}
     repeat = max(1, round(fps * repeat_sec))
@@ -325,7 +332,8 @@ def suggest_lines(
     # 3段目: 上位の信頼度を出し、「人数 × 信頼度」で順位を付ける。
     # 同じ立ち位置で傾きだけ違う線ばかりにならないよう、位置を少し散らして EVALUATE 本選ぶ
     mids = (candidates[:, 0:2] + candidates[:, 2:4]) / 2
-    prelim = _spread(np.lexsort((duplicates, -(people - duplicates))), mids, separation / 4, EVALUATE)
+    prelim = _spread(np.lexsort((-scene_support, duplicates, -(people - duplicates))),
+                     mids, separation / 4, EVALUATE)
     evals = {}
     for k in prelim:
         if people[k] > 0:
@@ -338,7 +346,7 @@ def suggest_lines(
     keys = list(evals)
     final = np.array([people[k] * evals[k].reliability / 100 for k in keys])
     lengths = np.array([np.hypot(*(candidates[k, 2:4] - candidates[k, 0:2])) for k in keys])
-    order = [keys[i] for i in np.lexsort((lengths, [duplicates[k] for k in keys], -final))]
+    order = [keys[i] for i in np.lexsort((lengths, -scene_support[keys], [duplicates[k] for k in keys], -final))]
 
     chosen: list[int] = []
     for k in order:
@@ -353,13 +361,21 @@ def suggest_lines(
         n_people, n_dup, n_pass = int(people[k]), int(duplicates[k]), int(passes[k])
         # 水平・垂直に近い線は、評価が下がらなければ水平・垂直にそろえる（見やすさのため）
         alt = snapped(line, poly, width, height)
+        alt_support = 0.0
+        if alt is not None and scene_layout is not None:
+            alt = np.rint(alt)
+            value = passage_support(alt, scene_layout)
+            if value is None or not np.any(alt[:2] != alt[2:]):
+                alt = None
+            else:
+                alt_support = value
         if alt is not None:
             p2, d2, s2 = exact_scores(alt[None, :], normal_tracks, smooth_window, margin, repeat)
             ev2 = evaluate_line(
                 CountLine(*alt), tracks, tracks_xy, width, height, fps, margin, suspects=suspects, area_polygon=poly,
                 repeat_sec=repeat_sec,
             )
-            if int(p2[0]) * ev2.reliability >= n_people * ev.reliability:
+            if (int(p2[0]) * ev2.reliability, alt_support) >= (n_people * ev.reliability, scene_support[k]):
                 line, ev = alt, ev2
                 n_people, n_dup, n_pass = int(p2[0]), int(d2[0]), int(s2[0])
         results.append(

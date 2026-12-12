@@ -13,7 +13,7 @@ mp4 動画に映る人物を画像解析で追跡し、**足元の通り道（�
 
 公開重みで人物検出、ID追跡、足元軌跡の補正を行い、CSV・JSON・重畳動画・画像を一括出力します。固定カメラの共通区間で補正前 HOTA が最も高かった **MMPedestron CrowdHuman＋OC-SORT** が高精度CLIの既定です。YOLO26x＋BoT-SORT、RF-DETR Large、ByteTrack、TrackTrack、End-to-End の MOTIP へ TOML で切り替えられます。
 
-[オフライン導入と GPU 条件](docs/offline-ubuntu.md) · [モデル調査と公式ベンチマーク](docs/model-selection.md) · [実装設計と拡張方法](docs/high-precision-design.md) · [固定カメラでの実測](docs/fixed-camera-benchmark.md) · [追加候補の実測](docs/expanded-model-benchmark.md) · [道路認識によるカウント線の設計案](docs/road-model-selection.md)
+[オフライン導入と GPU 条件](docs/offline-ubuntu.md) · [モデル調査と公式ベンチマーク](docs/model-selection.md) · [実装設計と拡張方法](docs/high-precision-design.md) · [固定カメラでの実測](docs/fixed-camera-benchmark.md) · [追加候補の実測](docs/expanded-model-benchmark.md) · [柱・通路の実測とカウント線への適用](docs/scene-layout.md) · [道路認識の設計案](docs/road-model-selection.md)
 
 `--mmpedestron` を指定して準備したオフラインバンドルのルートで、導入済みの仮想環境を有効化して実行します。MP4、AVI、MKV など、PyAV でデコードできる動画を扱います。複数ファイルや動画ディレクトリを渡せます。
 
@@ -37,6 +37,13 @@ python -B -m foot_overlay.high_precision analyze \
 | `.analysis/` | SQLite のチェックポイント、外部モデルのログと完走済み結果 |
 
 出力ファイルの選択は `output.files`、補間と平滑化は `trajectory`、検出・追跡しきい値は各 `options` で調整します。画像上の足元は検出枠の下辺中央です。高精度結果は GUI の「解析済みの結果を開く」から読み込めます。既存 CLI でも通過人数を計測できます。
+
+`--scene` 付きで作成したオフラインバンドルでは、固定カメラ映像の柱・通路を **OneFormer Swin-L（ADE20K）** で検知し、結果フォルダに `scene_layout.npz` と `scene_overlay.png` を保存します。GUI の「③ 候補」と既存 CLI は柱を避けて候補線を計算します。解析済みの結果には次のコマンドを使い、候補線を再計算します。
+
+```bash
+python -m foot_overlay.high_precision scene /results/entrance --video /videos/entrance.mp4 --device cuda:0
+python -m foot_overlay /results/entrance --suggest
+```
 
 ```bash
 python -B -m foot_overlay /results/entrance --line 100,320,620,320

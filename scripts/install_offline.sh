@@ -25,8 +25,12 @@ if [ -f "$mmp_requirements" ]; then
     "$mmp_python" -c 'import sys; sys.exit(0 if sys.version_info[:2]==(3,10) else "MMPedestron requires CPython 3.10")'
 fi
 "$precision_python" -m venv "$venv"
+requirements=(-r "$bundle/requirements/requirements-$profile.txt")
+if [ -f "$bundle/requirements/requirements-scene.txt" ]; then
+    requirements+=(-r "$bundle/requirements/requirements-scene.txt")
+fi
 PIP_CONFIG_FILE=/dev/null "$venv/bin/python" -m pip --isolated --disable-pip-version-check install \
-    --no-index --no-compile --only-binary=:all: --find-links "$bundle/wheels" -r "$bundle/requirements/requirements-$profile.txt"
+    --no-index --no-compile --only-binary=:all: --find-links "$bundle/wheels" "${requirements[@]}"
 extra_wheels=("$bundle"/extensions/*.whl)
 if [ -f "${extra_wheels[0]}" ]; then
     PIP_CONFIG_FILE=/dev/null "$venv/bin/python" -m pip --isolated --disable-pip-version-check install \

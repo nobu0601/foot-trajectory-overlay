@@ -36,10 +36,11 @@ from .counting import (
     save_crossings_csv,
     save_lines,
 )
-from .areas import AREA_KINDS, Area, detect_areas, load_areas, people_in_area, save_areas
+from .areas import Area, detect_areas, load_areas, people_in_area, save_areas
 from .drawing import default_line_width, draw_overlay, filter_short_tracks, smooth
 from .evaluate import REPEAT_SEC, LineEvaluation, evaluate_line
 from .export import save_image, save_tracks_csv
+from .scene_layout import LAYOUT_FILE, OVERLAY_FILE, draw_layout, load_layout, passage_support
 from .suspects import SuspectSettings, find_suspects
 from .textdraw import put_texts, text_size
 from .suggest import DEFAULT_CANDIDATES, Suggestion, save_suggestions_csv, suggest_lines
@@ -123,6 +124,8 @@ def write_result(
         "suggestions.json",
         "suggestions.csv",
         "suggestions.png",
+        LAYOUT_FILE,
+        OVERLAY_FILE,
     ):
         (out_dir / name).unlink(missing_ok=True)
     discard_progress(out_dir)  # 最後まで解析できたので、再開用の途中経過はもう要らない
@@ -151,6 +154,8 @@ class Session:
         self.smooth = int(self.meta.get("smooth", DEFAULT_SMOOTH))
         h, w = self.first_frame.shape[:2]
         self.width, self.height = w, h
+        scene = load_layout(result_dir, (h, w))
+        self.scene_layout = scene[0] if scene else None
         # 足元が画面外に出た点は使わない（古い解析結果にも効くよう、読み込み時に処理する）
         self.min_points = int(self.meta.get("min_points", 10))
         loaded_tracks = load_tracks_csv(tracks_path)
@@ -195,6 +200,11 @@ class Session:
         self.flow_settings = FlowSettings.from_dict(self.meta.get("flow_settings"))
         self.gateways, self.flows = load_flows(result_dir / "flows.json")
         self.suggestions: list[Suggestion] = load_suggestions(result_dir / "suggestions.json")
+        if self.scene_layout is not None:
+            self.suggestions = [
+                suggestion for suggestion in self.suggestions
+                if passage_support(np.stack((suggestion.line.p1, suggestion.line.p2)), self.scene_layout) is not None
+            ]
         self.show_areas = True
         if self.areas and self.lines:
             self.recount()  # エリアが分かったので、すり抜けをエリアの縁まで見て評価し直す
@@ -474,6 +484,7 @@ class Session:
                 repeat_sec=self.repeat_sec,
                 top_k=top_k,
                 progress=area_progress,
+                scene_layout=self.scene_layout,
             )
         return results
 
@@ -514,6 +525,7 @@ class Session:
                 progress=flow_progress,
                 candidates=candidates,
                 target_ids=set(flow.track_ids),
+                scene_layout=self.scene_layout,
             )
             for sg in found:
                 sg.flow_index = i
@@ -568,6 +580,8 @@ class Session:
         img = self.overlay(all_tracks).copy()
         thick = max(2, round(3 * self.scale))
         if self.show_areas:
+            if self.scene_layout is not None:
+                draw_layout(img, self.scene_layout)
             if self.suggest_mode == "flow":
                 self.draw_flows(img, highlight=highlight_area)
                 # 人流を選んでいるときは、その人流の候補だけを描く
@@ -699,6 +713,8 @@ class Session:
     def render_suggestions_image(self) -> np.ndarray:
         """保存用: エリアと候補線と各候補の人数。"""
         img = self.overlay(all_tracks=True).copy()
+        if self.scene_layout is not None:
+            draw_layout(img, self.scene_layout)
         thick = max(2, round(3 * self.scale))
         if self.suggest_mode == "flow":
             self.draw_flows(img)

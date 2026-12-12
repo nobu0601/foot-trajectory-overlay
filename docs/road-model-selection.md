@@ -1,5 +1,7 @@
 # 道路認識を使うカウント線候補
 
+柱・屋内通路の検知は OneFormer で実装済み。歩道はその歩行面マスクに含まれる。以下は車道や横断歩道の個別識別を対象とする設計案。[柱・通路のモデル比較と実装](scene-layout.md)
+
 固定カメラで歩行者を数える用途では、道路認識の第一候補を **Mask2Former Swin-L（Cityscapes）** とする。公開チェックポイントが車道 `road` と歩道 `sidewalk` を画素単位で区別する。モデルと前処理をローカルにそろえ、背景の道路・歩道を取得して、既存の足元軌跡と組み合わせる。横断歩道の範囲まで区別する必要があるカメラでは、Mapillary Vistas 版を比較する。 [Mask2Former公式モデル表](https://github.com/facebookresearch/Mask2Former/blob/main/MODEL_ZOO.md#cityscapes-model-zoo) · [公開重み・ラベル](https://huggingface.co/facebook/mask2former-swin-large-cityscapes-semantic/tree/062c2c0cf95dd6080a50b56ffc1fe2ad2d63513e)
 
 ## 候補

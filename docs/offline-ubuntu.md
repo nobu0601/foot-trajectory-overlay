@@ -15,14 +15,14 @@ GPU メモリの開始目安と候補別の依存関係は [モデル調査](mod
 
 ## オンライン PC
 
-同じ Linux x86_64 の環境で、開発ブランチのルートから実行する。CPU 用の転送物を作る場合は `--profile cpu` を指定する。`--motip` は MOTIP の公開重みと公式ソースを追加する。資産は無料の公式配布元を使う。Python 3.10 が別の場所にある場合は `MMP_PYTHON=/path/to/python3.10` を指定する。
+同じ Linux x86_64 の環境で、開発ブランチのルートから実行する。CPU 用の転送物を作る場合は `--profile cpu` を指定する。`--motip` は MOTIP の公開重みと公式ソースを追加する。`--scene` は柱・通路検知用の OneFormer、設定、語彙、ライセンス、固定バージョンの依存 wheel を追加する。OneFormer の公開重みは約 880 MB。資産は無料の公式配布元を使う。Python 3.10 が別の場所にある場合は `MMP_PYTHON=/path/to/python3.10` を指定する。
 
 ```bash
 python3.12 -m venv /transfer/foot-prepare-venv
 /transfer/foot-prepare-venv/bin/python -m pip install \
     --extra-index-url https://download.pytorch.org/whl/cpu 'torch==2.8.0+cpu' 'safetensors==0.8.0'
 /transfer/foot-prepare-venv/bin/python scripts/offline_bundle.py prepare /transfer/foot-precision \
-    --profile cu128 --mmpedestron --motip
+    --profile cu128 --mmpedestron --motip --scene
 python3.12 scripts/offline_bundle.py verify /transfer/foot-precision
 ```
 
@@ -46,6 +46,8 @@ bash scripts/smoke_test.sh configs/precision-mmpedestron.toml /videos/person-sho
 venv のパスは利用者が書き込める場所を選ぶ。MMPedestron の依存関係は本体 venv 配下の `mmpedestron/` に導入される。CPU で確認する場合は最後の2コマンドに `--device cpu` を加える。スモークテストは人物の足元が画面内にはっきり映る短い動画を使い、追跡件数、必須ファイル、既存セッション互換、解像度・FPS・表示時刻・フレーム数を検証する。MMPedestron は CPU で検証済み。CUDA 11.7 と MMCV の GPU 演算は実機未検証で、対応する GPU で `check` とスモークテストを実行する。旧バンドルでは `--config configs/precision-yolo.toml` など既存の構成を指定できる。
 
 高精度 CLI はモデルのロード前に Linux seccomp を適用し、IP ソケット作成を子プロセスを含め制限する。重みはローカルファイルが必須で、Ultralytics 自動導入・HF アクセスも環境変数で無効化する。導入スクリプトは全ファイルの SHA-256 を照合し、pip を `--no-index` で実行する。TOML、モデル・重み、バンドルは信頼できる取得元から用意する。
+
+シーン検知を動作確認するには、柱と通路の映る固定カメラ動画を解析し、`scene_overlay.png` のオレンジ（柱）と緑（歩行面）を確認する。CPU バンドルでの導入と推論は検証済み。NVIDIA の実機では [シーン検知の確認手順](scene-layout.md#使い方) を `--device cuda:0` で実行する。
 
 ### MOTIP の CUDA 拡張を追加する場合
 
