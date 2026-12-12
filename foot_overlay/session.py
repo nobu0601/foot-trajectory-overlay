@@ -38,6 +38,7 @@ from .counting import (
     save_lines,
 )
 from .areas import Area, detect_areas, load_areas, people_in_area, save_areas
+from .compact import session_state
 from .drawing import default_line_width, draw_overlay, filter_short_tracks, smooth
 from .evaluate import REPEAT_SEC, LineEvaluation, evaluate_line
 from .export import save_image, save_tracks_csv
@@ -145,17 +146,21 @@ class Session:
 
     def __init__(self, result_dir: Path):
         self.dir = result_dir
+        self.state_dir = session_state(result_dir)
+        self.compact = self.state_dir != result_dir
         tracks_path = result_dir / "tracks.csv"
-        frame_path = result_dir / "first_frame.png"
+        if self.compact and (self.state_dir / "tracks.csv").is_file():
+            tracks_path = self.state_dir / "tracks.csv"
+        frame_path = self.state_dir / "first_frame.png"
         if not tracks_path.is_file() or not frame_path.is_file():
             raise FileNotFoundError(f"解析結果（tracks.csv / first_frame.png）が見つかりません: {result_dir}")
         self.first_frame = read_image(frame_path)
-        self.meta = load_meta(result_dir / "meta.json")
+        self.meta = load_meta(self.state_dir / "meta.json")
         self.fps = float(self.meta.get("fps") or estimate_fps(tracks_path))
         self.smooth = int(self.meta.get("smooth", DEFAULT_SMOOTH))
         h, w = self.first_frame.shape[:2]
         self.width, self.height = w, h
-        scene = load_layout(result_dir, (h, w))
+        scene = load_layout(self.state_dir, (h, w))
         self.scene_layout = scene[0] if scene else None
         # 足元が画面外に出た点は使わない（古い解析結果にも効くよう、読み込み時に処理する）
         self.min_points = int(self.meta.get("min_points", 10))
@@ -188,19 +193,19 @@ class Session:
         # 同じ人がこの秒数以内に線をまたぎ直したら「重複」とみなす（画面で変えられる）
         self.repeat_sec: float = float(self.meta.get("repeat_sec", REPEAT_SEC))
 
-        self.lines: list[CountLine] = load_lines(result_dir / "lines.json")
+        self.lines: list[CountLine] = load_lines(self.state_dir / "lines.json")
         self.counts: list[LineCount] = []
         self.crossings: list[Crossing] = []
         self.evaluations: list[LineEvaluation] = []
         self.recount()
 
-        self.areas: list[Area] = load_areas(result_dir / "areas.json")
+        self.areas: list[Area] = load_areas(self.state_dir / "areas.json")
         # 候補線の探し方: "flow" = 出入口と人流から（標準）、"area" = エリアごと
         # （この機能より前にエリアで候補を探した結果は、エリアのまま開く）
         self.suggest_mode: str = self.meta.get("suggest_mode") or ("area" if self.areas else "flow")
         self.flow_settings = FlowSettings.from_dict(self.meta.get("flow_settings"))
-        self.gateways, self.flows = load_flows(result_dir / "flows.json")
-        self.suggestions: list[Suggestion] = load_suggestions(result_dir / "suggestions.json")
+        self.gateways, self.flows = load_flows(self.state_dir / "flows.json")
+        self.suggestions: list[Suggestion] = load_suggestions(self.state_dir / "suggestions.json")
         if self.scene_layout is not None:
             self.suggestions = [
                 suggestion for suggestion in self.suggestions
@@ -780,32 +785,34 @@ class Session:
             "grid": self.grid,
             "dim": self.dim,
         }
-        (self.dir / "meta.json").write_text(json.dumps(self.meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        (self.state_dir / "meta.json").write_text(json.dumps(self.meta, ensure_ascii=False, indent=2), encoding="utf-8")
         save_image(self.dir / "overlay.png", self.overlay(all_tracks=True))
-        save_lines(self.dir / "lines.json", self.lines)
+        save_lines(self.state_dir / "lines.json", self.lines)
+        export_lines_json(self.dir / "count_lines.json", self.lines, self.width, self.height, self.video_name)
+        self.save_candidate_outputs()
+        if self.compact:
+            return
         save_counts_csv(self.dir / "counts.csv", self.lines, self.counts, self.evaluations)
         save_crossings_csv(self.dir / "crossings.csv", self.crossings, self.fps, self.lines)
-        export_lines_json(self.dir / "count_lines.json", self.lines, self.width, self.height, self.video_name)
         save_image(self.dir / "count_result.png", self.render_with_summary())
-        self.save_candidate_outputs()
 
     def save_candidate_outputs(self) -> None:
         """Save candidate artifacts without rewriting the adopted lines and counts."""
-        save_areas(self.dir / "areas.json", self.areas)
-        save_flows(self.dir / "flows.json", self.gateways, self.flows)
-        save_suggestions(self.dir / "suggestions.json", self.suggestions)
-        if self.suggestions:
+        save_areas(self.state_dir / "areas.json", self.areas)
+        save_flows(self.state_dir / "flows.json", self.gateways, self.flows)
+        save_suggestions(self.state_dir / "suggestions.json", self.suggestions)
+        if self.suggestions and not self.compact:
             save_suggestions_csv(self.dir / "suggestions.csv", self.suggestions, [self.suggestion_place(sg) for sg in self.suggestions])
             save_image(self.dir / "suggestions.png", self.render_suggestions_image())
-        else:
+        elif not self.compact:
             (self.dir / "suggestions.csv").unlink(missing_ok=True)
             (self.dir / "suggestions.png").unlink(missing_ok=True)
         if self.meta.get("suggest_mode") != self.suggest_mode:
             self.meta["suggest_mode"] = self.suggest_mode
-            with tempfile.TemporaryDirectory(dir=self.dir) as name:
+            with tempfile.TemporaryDirectory(dir=self.state_dir) as name:
                 metadata = Path(name) / "meta.json"
                 metadata.write_text(json.dumps(self.meta, ensure_ascii=False, indent=2), encoding="utf-8")
-                metadata.replace(self.dir / "meta.json")
+                metadata.replace(self.state_dir / "meta.json")
 
     def summary_lines(self) -> list[str]:
         if not self.lines:

@@ -150,7 +150,8 @@ def _write_preview(directory: Path, first: Frame, labels: Mask) -> None:
         path.replace(directory / OVERLAY_FILE)
 
 
-def scan_scene(directory: Path, model: Path, device: str, *, video: Path | None = None) -> dict[str, Any]:
+def scan_scene(directory: Path, model: Path, device: str, *, video: Path | None = None,
+               preview: bool = True) -> dict[str, Any]:
     directory = directory.resolve()
     first_path = local_file(directory / "first_frame.png")
     model = model.resolve(strict=True)
@@ -176,13 +177,14 @@ def scan_scene(directory: Path, model: Path, device: str, *, video: Path | None 
         }
         cached = load_layout(directory, shape)
         if cached is not None and cached[1] == fingerprint:
-            if not (directory / OVERLAY_FILE).is_file():
+            if preview and not (directory / OVERLAY_FILE).is_file():
                 _write_preview(directory, first, cached[0])
             return cached[1]
         logger.info("シーン認識開始 %s 代表フレーム %s", model.name, indices)
         segmenter = SemanticSegmenter(model, device)
         labels = vote_layout((segmenter.geometry(frame) for frame in _frames(video, first, indices)), shape)
-        _write_preview(directory, first, labels)
+        if preview:
+            _write_preview(directory, first, labels)
         save_layout(directory, labels, fingerprint)
         logger.info("シーン認識完了 通路 %d画素、柱 %d画素", (labels == PASSAGE).sum(), (labels == COLUMN).sum())
         return fingerprint

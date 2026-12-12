@@ -189,6 +189,34 @@ subprocess.run([sys.executable, '-c', 'import socket; socket.socket(socket.AF_IN
     assert child.returncode != 0
     assert "PermissionError: [Errno 1]" in child.stderr
 
+
+def test_compact_outputs_reopen_and_keep_adopted_lines(tmp_path: Path, offline_stub: None) -> None:
+    from foot_overlay.counting import CountLine, import_lines_json
+    from foot_overlay.high_precision import __main__ as cli
+
+    video = clip(tmp_path / "compact.mp4")
+    predictions = tmp_path / "predictions.txt"
+    predictions.write_text("1,1,20,30,20,40,0.9,-1,-1,-1\n", encoding="utf-8")
+    config = tmp_path / "mot.toml"
+    config.write_text('device = "cpu"\n[end_to_end]\nbackend = "mot_file"\n'
+                      '[end_to_end.assets]\npredictions = "predictions.txt"\n', encoding="utf-8")
+    argv = ["analyze", str(video), "--config", str(config), "--no-scene", "--compact", "--suggest"]
+    result = tmp_path / "compact.mp4_precision_compact"
+    assert cli.main(argv) == 0
+    expected = {".analysis", "tracks.csv", "overlay.png", "count_lines.json"}
+    assert {path.name for path in result.iterdir()} == expected
+    assert not list(result.rglob("checkpoint.sqlite3*"))
+    session = Session(result)
+    assert session.add_line(CountLine(50, 0, 50, 118))
+    session.save()
+    assert Session(result).lines == session.lines
+    exported, _ = import_lines_json(result / "count_lines.json", session.width, session.height)
+    assert exported[0].p1.tolist() == [50, 0]
+    assert cli.main(argv) == 0
+    assert Session(result).lines == session.lines
+    assert {path.name for path in result.iterdir()} == expected
+    assert not list(result.rglob("checkpoint.sqlite3*"))
+
 def test_millisecond_container_retains_fractional_cfr(tmp_path: Path, offline_stub: None) -> None:
     video = tmp_path / "quantized.mkv"
     rate = Fraction(30000, 1001)

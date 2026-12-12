@@ -40,10 +40,10 @@ def main(args: list[str]) -> int:
 
     def run(video: Path) -> None:
         nonlocal process
-        output = video.with_name(f"{video.name}_precision")
+        output = video.with_name(f"{video.name}_precision_compact")
         try:
             process = subprocess.Popen([sys.executable, "--precision", "analyze", str(video),
-                                        "--device", "cpu", "--scene", "--suggest"])
+                                        "--device", "cpu", "--scene", "--suggest", "--compact"])
         except OSError as exc:
             messagebox.showerror(title, str(exc), parent=window)
             return

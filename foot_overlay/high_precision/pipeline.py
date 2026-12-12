@@ -157,7 +157,7 @@ def _guard_destination(directory: Path, work: Path, restart: bool) -> None:
 
 
 def analyze(video: Path, directory: Path, settings: Settings, *, restart: bool = False,
-            configuration_metadata: dict[str, Any] | None = None) -> dict[str, Any]:
+            configuration_metadata: dict[str, Any] | None = None, compact_output: Path | None = None) -> dict[str, Any]:
     started = time.monotonic()
     video = local_file(video)
     directory = directory.resolve()
@@ -167,6 +167,11 @@ def analyze(video: Path, directory: Path, settings: Settings, *, restart: bool =
         configuration = configuration_metadata if configuration_metadata is not None else describe(settings)
         fingerprint = {"format": APP_FORMAT, "video_sha256": sha256(video), "configuration": configuration}
         logger.info("解析開始 %s %s", video.name, json.dumps(configuration, ensure_ascii=False))
+        if compact_output is not None and not restart and (compact_output / "tracks.csv").is_file():
+            prior = json.loads((directory / "meta.json").read_text(encoding="utf-8"))
+            if not all(prior.get(key) == value for key, value in fingerprint.items()):
+                raise ValueError("動画または解析設定が変更されています。新しい出力先を指定してください")
+            return prior
         with closing(journal.connect(work / CHECKPOINT, fingerprint)) as db, read_video(video) as (info, frames):
             previous = None
             meta_path = directory / "meta.json"

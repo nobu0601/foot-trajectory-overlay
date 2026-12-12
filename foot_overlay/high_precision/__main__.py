@@ -9,13 +9,16 @@ import sys
 import tempfile
 from collections import Counter
 from contextlib import ExitStack
+from dataclasses import replace
 from pathlib import Path
 
+from ..compact import compact_state, session_state
 from ..runtime import app_dir
+from ..session import Session
 from ..suggest import DEFAULT_CANDIDATES
 from .config import describe, load_settings, local_file, sha256
 from .offline import configure_runtime, restrict_network
-from .pipeline import _job, analyze
+from .pipeline import CHECKPOINT, WORK_DIR, _job, analyze
 from .scene import DEFAULT_SCENE_MODEL, scan_scene
 
 VIDEO_SUFFIXES = {".mp4", ".avi", ".mkv", ".mov", ".m4v", ".webm"}
@@ -81,6 +84,8 @@ def _check(config: Path, device: str | None) -> None:
 
 def _batch(args: argparse.Namespace) -> int:
     settings = load_settings(args.config, args.device)
+    if args.compact:
+        settings = replace(settings, outputs=frozenset({"overlay.png"}))
     metadata = describe(settings)
     sources = _inputs(args.inputs)
     scene_model = args.scene_model or DEFAULT_SCENE_MODEL
@@ -98,24 +103,57 @@ def _batch(args: argparse.Namespace) -> int:
     for video, name in zip(sources, names, strict=True):
         if collisions[name] > 1:
             name += "_" + hashlib.sha256(str(video).encode()).hexdigest()[:10]
-        directory = args.out_dir / name if args.out_dir else video.with_name(f"{video.name}_precision")
+        suffix = "_precision_compact" if args.compact else "_precision"
+        directory = (args.out_dir / name if args.out_dir else video.with_name(f"{video.name}{suffix}")).resolve()
+        state = compact_state(directory) if args.compact else directory
         try:
+            if args.compact and ((directory / "meta.json").exists()
+                                 or (not (state / "meta.json").is_file() and any(
+                                     (directory / file).exists() for file in ("tracks.csv", "overlay.png", "count_lines.json")
+                                 ))):
+                raise ValueError(f"既存の結果があります。新しい出力先を指定してください: {directory}")
+            if args.compact and args.restart and (directory / "tracks.csv").exists():
+                raise ValueError(f"保存済みの結果があります。再解析には新しい出力先を指定してください: {directory}")
             print(f"解析中 {video} → {directory}", flush=True)
-            meta = analyze(video, directory, settings, restart=args.restart, configuration_metadata=metadata)
+            meta = analyze(video, state, settings, restart=args.restart, configuration_metadata=metadata,
+                           compact_output=directory if args.compact else None)
             if use_scene:
                 print(f"柱・通路を解析中 {video.name}", flush=True)
-                scan_scene(directory, scene_model, settings.device, video=video)
-            if args.suggest:
-                from ..__main__ import suggest
+                scan_scene(state, scene_model, settings.device, video=video, preview=not args.compact)
+            if args.suggest or args.compact:
+                with _job(state) as logger:
+                    if args.suggest:
+                        from ..__main__ import suggest
 
-                with _job(directory) as logger:
-                    suggest(directory, DEFAULT_CANDIDATES, args.suggest_mode, candidates_only=True)
-                    logger.info("カウント線候補を保存")
+                        suggest(directory, DEFAULT_CANDIDATES, args.suggest_mode, candidates_only=True)
+                        logger.info("カウント線候補を保存")
+                    if args.compact:
+                        _publish_compact(directory, state)
             print(f"完了 {meta['frames']} フレーム、{meta['results']['track_ids']} ID", flush=True)
         except Exception as exc:
             print(f"{video}: {exc}", file=sys.stderr)
             failures += 1
     return int(bool(failures))
+
+
+def _publish_compact(directory: Path, state: Path) -> None:
+    session = Session(directory)
+    if not (directory / "count_lines.json").exists():
+        with tempfile.TemporaryDirectory(dir=state) as name:
+            lines_path = Path(name) / "count_lines.json"
+            session.export_lines(lines_path)
+            lines_path.replace(directory / lines_path.name)
+    if (state / "overlay.png").is_file():
+        (state / "overlay.png").replace(directory / "overlay.png")
+    elif not (directory / "overlay.png").is_file():
+        from ..export import save_image
+
+        save_image(directory / "overlay.png", session.overlay(all_tracks=True))
+    if (state / "tracks.csv").is_file():
+        (state / "tracks.csv").replace(directory / "tracks.csv")
+    # The published track history and session files are sufficient after successful inference.
+    for suffix in ("-wal", "-shm", ""):
+        (state / WORK_DIR / (CHECKPOINT + suffix)).unlink(missing_ok=True)
 
 
 def _compare(args: argparse.Namespace) -> None:
@@ -147,6 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     analysis = sub.add_parser("analyze", help="動画の全フレームを解析")
     analysis.add_argument("inputs", type=Path, nargs="+")
     analysis.add_argument("--out-dir", "-o", type=Path)
+    analysis.add_argument("--compact", action="store_true", help="結果は履歴CSV・追跡画像・カウント線JSONのみ")
     analysis.add_argument("--scene", action=argparse.BooleanOptionalAction,
                           help="柱・通路を解析（省略時はローカルモデルがある場合に有効）")
     analysis.add_argument("--scene-model", type=Path, help="ローカルの ADE20K モデルディレクトリ")
@@ -180,7 +219,7 @@ def main(argv: list[str] | None = None) -> int:
             from ..app import main as app_main
 
             local_file(args.session / "tracks.csv")
-            local_file(args.session / "first_frame.png")
+            local_file(session_state(args.session) / "first_frame.png")
             restrict_network()
             return app_main([str(args.session.resolve())])
         args.device = _resolve_device(args.device)
@@ -189,8 +228,11 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "compare":
             _compare(args)
         elif args.command == "scene":
-            scan_scene(args.session, args.model, args.device, video=args.video)
-            print(f"柱・通路の検知結果 {args.session / 'scene_overlay.png'}")
+            state = session_state(args.session)
+            compact = state != args.session
+            scan_scene(state, args.model, args.device, video=args.video, preview=not compact)
+            if not compact:
+                print(f"柱・通路の検知結果 {args.session / 'scene_overlay.png'}")
         else:
             return _batch(args)
     except KeyboardInterrupt:

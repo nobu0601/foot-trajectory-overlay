@@ -165,7 +165,9 @@ def suggest(result_dir: Path, n_candidates: int, mode: str = "flow", *, candidat
                 f"    候補{sg.rank}: ({ln.x1:.0f},{ln.y1:.0f})-({ln.x2:.0f},{ln.y2:.0f})  {detail}"
                 f" 信頼度 {sg.reliability:.0f}点 {sg.grade}"
             )
-    if session.suggestions:
+    if session.compact:
+        print(f"  候補線 {len(session.suggestions)}本。採用した線を count_lines.json に保存します。")
+    elif session.suggestions:
         print(f"  保存先: {result_dir / 'suggestions.png'}")
     else:
         print(f"  利用できる候補線がありません。保存先: {result_dir / 'suggestions.json'}")

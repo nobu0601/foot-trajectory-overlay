@@ -32,12 +32,15 @@ def clip(path: Path) -> None:
 
 
 def verify(path: Path) -> None:
-    required = {"tracks.csv", "trajectory.json", "tracked_video.mp4", "scene_overlay.png",
-                "scene_layout.npz", "suggestions.json", "meta.json"}
-    missing = [name for name in sorted(required) if not (path / name).is_file()]
-    if missing:
-        raise RuntimeError(f"Missing results: {missing}")
-    metadata = json.loads((path / "meta.json").read_text(encoding="utf-8"))
+    expected = {".analysis", "tracks.csv", "overlay.png", "count_lines.json"}
+    if {entry.name for entry in path.iterdir()} != expected:
+        raise RuntimeError("Unexpected public files in compact result")
+    state = path / ".analysis" / "session"
+    if not all((state / name).is_file() for name in ("scene_layout.npz", "suggestions.json", "first_frame.png")):
+        raise RuntimeError("Missing private session artifacts")
+    if list(path.rglob("checkpoint.sqlite3*")):
+        raise RuntimeError("Completed result retained the tracking checkpoint")
+    metadata = json.loads((state / "meta.json").read_text(encoding="utf-8"))
     if metadata["frames"] != FRAMES or not metadata["results"]["track_ids"]:
         raise RuntimeError("The executable did not track pedestrians through the full clip")
     config = metadata["configuration"]
