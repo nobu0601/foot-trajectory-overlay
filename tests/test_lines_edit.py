@@ -39,8 +39,9 @@ def test_names_reverse_and_move(tmp_path):
     s.move_endpoint(0, 0, 150, 120)  # 始点を下げて、上の人（y=100）を数えないようにする
     assert s.counts[0].total == 1
     s.save()
-    data = json.loads((s.dir / "count_lines.json").read_text(encoding="utf-8"))
-    assert data["lines"][0]["name"] == "改札口"
+    assert not (s.dir / "count_lines.json").exists()  # 結果フォルダにはカウント線設定ファイルだけを保存する
+    data = json.loads((s.dir / "v_Coord.json").read_text(encoding="utf-8"))
+    assert data["traffic_target"]["count_line"][0]["line_name"] == "改札口"
     assert "IN" in (s.dir / "counts.csv").read_text(encoding="utf-8-sig").splitlines()[0]
     # 開き直しても名前が残る
     assert Session(s.dir).lines[0].name == "改札口"

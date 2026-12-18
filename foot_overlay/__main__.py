@@ -52,7 +52,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "--lines-json",
         type=Path,
         metavar="JSON",
-        help="アプリで書き出したカウント線の JSON を読み込んで数える（画像の大きさが違えば座標を合わせる）",
+        help="カウント線設定ファイル（[駅名]_[カメラ番号]_Coord.json）または以前の count_lines.json を読み込んで数える"
+        "（画像の大きさが違えば座標を合わせる）",
     )
     p.add_argument(
         "--suggest-mode",
@@ -166,7 +167,7 @@ def suggest(result_dir: Path, n_candidates: int, mode: str = "flow", *, candidat
                 f" 信頼度 {sg.reliability:.0f}点 {sg.grade}"
             )
     if session.compact:
-        print(f"  候補線 {len(session.suggestions)}本。採用した線を count_lines.json に保存します。")
+        print(f"  候補線 {len(session.suggestions)}本。採用した線を {session.coord_path.name} に保存します。")
     elif session.suggestions:
         print(f"  保存先: {result_dir / 'suggestions.png'}")
     else:

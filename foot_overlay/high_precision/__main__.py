@@ -13,6 +13,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ..compact import compact_state, session_state
+from ..coord import find_coord_files
 from ..runtime import app_dir
 from ..session import Session
 from ..suggest import DEFAULT_CANDIDATES
@@ -115,9 +116,9 @@ def _batch(args: argparse.Namespace) -> int:
         state = compact_state(directory) if args.compact else directory
         try:
             if args.compact and ((directory / "meta.json").exists()
-                                 or (not (state / "meta.json").is_file() and any(
+                                 or (not (state / "meta.json").is_file() and (any(
                                      (directory / file).exists() for file in ("tracks.csv", "overlay.png", "count_lines.json")
-                                 ))):
+                                 ) or (directory.is_dir() and find_coord_files(directory))))):
                 raise ValueError(f"既存の結果があります。新しい出力先を指定してください: {directory}")
             if args.compact and args.restart and (directory / "tracks.csv").exists():
                 raise ValueError(f"保存済みの結果があります。再解析には新しい出力先を指定してください: {directory}")
@@ -146,11 +147,15 @@ def _batch(args: argparse.Namespace) -> int:
 
 def _publish_compact(directory: Path, state: Path) -> None:
     session = Session(directory)
-    if not (directory / "count_lines.json").exists():
+    # 採用済みの線を上書きしないよう、カウント線設定ファイルがまだ無いときだけ書く
+    if not session.coord_path.exists():
+        session.export_coord(session.coord_path)
+        session.meta["coord"] = session.coord.to_dict()
+        session.meta["coord_file"] = session.coord_path.name
         with tempfile.TemporaryDirectory(dir=state) as name:
-            lines_path = Path(name) / "count_lines.json"
-            session.export_lines(lines_path)
-            lines_path.replace(directory / lines_path.name)
+            metadata = Path(name) / "meta.json"
+            metadata.write_text(json.dumps(session.meta, ensure_ascii=False, indent=2), encoding="utf-8")
+            metadata.replace(state / "meta.json")
     if (state / "overlay.png").is_file():
         (state / "overlay.png").replace(directory / "overlay.png")
     elif not (directory / "overlay.png").is_file():

@@ -32,7 +32,8 @@ def clip(path: Path) -> None:
 
 
 def verify(path: Path, detector: str) -> None:
-    expected = {".analysis", "tracks.csv", "overlay.png", "count_lines.json"}
+    # 公開ファイル: 追跡履歴・追跡線付き画像・カウント線設定ファイル（smoke_Coord.json）
+    expected = {".analysis", "tracks.csv", "overlay.png", "smoke_Coord.json"}
     if {entry.name for entry in path.iterdir()} != expected:
         raise RuntimeError("Unexpected public files in compact result")
     state = path / ".analysis" / "session"

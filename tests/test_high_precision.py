@@ -191,7 +191,8 @@ subprocess.run([sys.executable, '-c', 'import socket; socket.socket(socket.AF_IN
 
 
 def test_compact_outputs_reopen_and_keep_adopted_lines(tmp_path: Path, offline_stub: None) -> None:
-    from foot_overlay.counting import CountLine, import_lines_json
+    from foot_overlay.coord import read_coord
+    from foot_overlay.counting import CountLine
     from foot_overlay.high_precision import __main__ as cli
 
     video = clip(tmp_path / "compact.mp4")
@@ -203,7 +204,7 @@ def test_compact_outputs_reopen_and_keep_adopted_lines(tmp_path: Path, offline_s
     argv = ["analyze", str(video), "--config", str(config), "--no-scene", "--compact", "--suggest"]
     result = tmp_path / "compact.mp4_precision_compact"
     assert cli.main(argv) == 0
-    expected = {".analysis", "tracks.csv", "overlay.png", "count_lines.json"}
+    expected = {".analysis", "tracks.csv", "overlay.png", "compact_Coord.json"}
     assert {path.name for path in result.iterdir()} == expected
     assert not list(result.rglob("checkpoint.sqlite3*"))
     session = Session(result)
@@ -212,7 +213,7 @@ def test_compact_outputs_reopen_and_keep_adopted_lines(tmp_path: Path, offline_s
     assert session.add_line(CountLine(50, 0, 50, 118))
     session.save()
     assert Session(result).lines == session.lines
-    exported, _ = import_lines_json(result / "count_lines.json", session.width, session.height)
+    exported, _, _ = read_coord(result / "compact_Coord.json", session.width, session.height)
     assert exported[0].p1.tolist() == [50, 0]
     assert cli.main(argv) == 0
     assert Session(result).lines == session.lines
