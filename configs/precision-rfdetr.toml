@@ -1,0 +1,32 @@
+device = "cuda:0"
+checkpoint_frames = 100
+
+[detector]
+backend = "rfdetr"
+[detector.assets]
+weights = "../models/rf-detr-large-2026.pth"
+[detector.options]
+variant = "large"
+confidence = 0.05
+
+[tracker]
+backend = "botsort"
+[tracker.assets]
+reid = "../models/yolo26n-cls.pt"
+[tracker.options]
+gmc_method = "none"
+buffer_sec = 2.0
+track_low_thresh = 0.05
+track_high_thresh = 0.25
+new_track_thresh = 0.35
+proximity_thresh = 0.3
+appearance_thresh = 0.75
+
+[trajectory]
+smooth = 5
+max_gap_sec = 0.5
+gap_jump_ratio = 0.08
+min_points = 1
+
+[output]
+trail_sec = 5

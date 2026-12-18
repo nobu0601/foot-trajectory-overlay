@@ -1,0 +1,6 @@
+device = "cpu"
+
+[end_to_end]
+backend = "mot_file"
+[end_to_end.assets]
+predictions = "../models/predictions.txt"

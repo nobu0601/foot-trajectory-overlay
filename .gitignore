@@ -8,3 +8,11 @@ __pycache__/
 *.avi
 !foot_overlay/
 models/
+
+# High-precision run and offline workspace artifacts
+*_precision/
+!foot_overlay/high_precision/
+.analysis/
+/repos/
+/offline-bundle*/
+*.pth

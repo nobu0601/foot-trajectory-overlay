@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .compact import compact_state
 from .drawing import filter_short_tracks
 from .resume import progress_info
 from .stitch import KEEP_MIN_POINTS
@@ -180,7 +181,8 @@ def find_result_dirs(root: Path) -> list[Path]:
     """フォルダの中（サブフォルダも含む）にある解析結果（tracks.csv のあるフォルダ）を名前順に返す。"""
     if (root / "tracks.csv").is_file():
         return [root]
-    return sorted({p.parent for p in root.rglob("tracks.csv")}, key=lambda p: str(p).lower())
+    return sorted({p.parent for p in root.rglob("tracks.csv")
+                   if p.parent != compact_state(p.parent.parent.parent)}, key=lambda p: str(p).lower())
 
 
 SUMMARY_HEADER = [
@@ -195,6 +197,15 @@ def write_all_counts(path: Path, result_dirs: list[Path]) -> int:
     """
     rows = []
     for d in result_dirs:
+        if (compact_state(d) / "meta.json").is_file():
+            compact = Session(d)
+            if not compact.lines:
+                rows.append([compact.video_name, str(d), "（カウント線なし）", "", "", "", "", "", "", "", "", ""])
+            for i, (line, count, ev) in enumerate(zip(compact.lines, compact.counts, compact.evaluations, strict=True)):
+                rows.append([compact.video_name, str(d), line.label(i), count.in_count, count.out_count,
+                             count.total, ev.duplicates, ev.lower, ev.upper, f"{ev.reliability:.0f}", ev.grade,
+                             "・".join(ev.reasons)])
+            continue
         meta_video = d.name[: -len("_overlay")] if d.name.endswith("_overlay") else d.name
         try:
             meta = json.loads((d / "meta.json").read_text(encoding="utf-8"))

@@ -1,0 +1,30 @@
+diff --git a/models/deformable_detr/backbone.py b/models/deformable_detr/backbone.py
+index ad90395..3aea9f5 100644
+--- a/models/deformable_detr/backbone.py
++++ b/models/deformable_detr/backbone.py
+@@ -107 +107 @@ class Backbone(BackboneBase):
+-                weights=ResNet50_Weights.IMAGENET1K_V1 if is_main_process() else None, norm_layer=norm_layer)
++                weights=None, norm_layer=norm_layer)
+diff --git a/models/ops/functions/ms_deform_attn_func.py b/models/ops/functions/ms_deform_attn_func.py
+index 8c5df8c..2dba5d8 100644
+--- a/models/ops/functions/ms_deform_attn_func.py
++++ b/models/ops/functions/ms_deform_attn_func.py
+@@ -18 +18,4 @@ from torch.autograd.function import once_differentiable
+-import MultiScaleDeformableAttention as MSDA
++try:
++    import MultiScaleDeformableAttention as MSDA
++except ModuleNotFoundError:
++    MSDA = None
+@@ -23,0 +27,2 @@ class MSDeformAttnFunction(Function):
++        if MSDA is None or not value.is_cuda:
++            return ms_deform_attn_core_pytorch(value, value_spatial_shapes, sampling_locations, attention_weights)
+diff --git a/models/ops/src/cuda/ms_deform_attn_cuda.cu b/models/ops/src/cuda/ms_deform_attn_cuda.cu
+index d6d5836..5ea874b 100644
+--- a/models/ops/src/cuda/ms_deform_attn_cuda.cu
++++ b/models/ops/src/cuda/ms_deform_attn_cuda.cu
+@@ -64 +64 @@ at::Tensor ms_deform_attn_cuda_forward(
+-        AT_DISPATCH_FLOATING_TYPES(value.type(), "ms_deform_attn_forward_cuda", ([&] {
++        AT_DISPATCH_FLOATING_TYPES(value.scalar_type(), "ms_deform_attn_forward_cuda", ([&] {
+@@ -134 +134 @@ std::vector<at::Tensor> ms_deform_attn_cuda_backward(
+-        AT_DISPATCH_FLOATING_TYPES(value.type(), "ms_deform_attn_backward_cuda", ([&] {
++        AT_DISPATCH_FLOATING_TYPES(value.scalar_type(), "ms_deform_attn_backward_cuda", ([&] {

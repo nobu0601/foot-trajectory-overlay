@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+from collections.abc import Iterable
 from pathlib import Path
 
 import cv2
@@ -24,10 +25,13 @@ def save_image(path: Path, img: np.ndarray) -> None:
 
 def save_tracks_csv(path: Path, tracks: dict[int, list[TrackPoint]], fps: float) -> None:
     """足元座標の生データを CSV に保存する（後でカウント処理に使う想定）。"""
+    save_track_rows(path, ((tid, p, p.frame / fps) for tid in sorted(tracks) for p in tracks[tid]))
+
+
+def save_track_rows(path: Path, rows: Iterable[tuple[int, TrackPoint, float]]) -> None:
+    """Write the legacy CSV schema from an ordered stream of points."""
     # utf-8-sig にすると Excel でそのまま開いても文字化けしない
     with path.open("w", newline="", encoding="utf-8-sig") as f:
         writer = csv.writer(f)
         writer.writerow(["track_id", "frame", "time_sec", "foot_x", "foot_y"])
-        for tid in sorted(tracks):
-            for p in tracks[tid]:
-                writer.writerow([tid, p.frame, f"{p.frame / fps:.3f}", f"{p.x:.1f}", f"{p.y:.1f}"])
+        writer.writerows((tid, p.frame, f"{sec:.3f}", f"{p.x:.1f}", f"{p.y:.1f}") for tid, p, sec in rows)

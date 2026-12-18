@@ -1,0 +1,32 @@
+{
+  "rfdetr": [
+    ["models/rf-detr-large-2026.pth", "https://repo.roboflow.com/rfdetr/rf-detr-large-2026.pth", "0f4e20e19a99c0f8a62b5685f57f6c8b5c371c59081feda6752a0561a79ccf38"]
+  ],
+  "yolo": [
+    ["models/yolo26x.pt", "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26x.pt", "9fdd44a31c504547ffb81d2c6d9e6dac3493c8eaa8b0398d3f43bae6c7003e92"]
+  ],
+  "fast_cpu": [
+    ["models/yolo26n.pt", "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.pt", "9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef"]
+  ],
+  "reid": [
+    ["models/yolo26n-cls.pt", "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n-cls.pt", "0dd6f8dbc448870ac98a3cbb7156f923f7ce21fed3755d4019169ffffd279e81"]
+  ],
+  "mmpedestron": [
+    ["models/mmpedestron-crowdhuman.pth", "https://drive.usercontent.google.com/download?id=1cAuHOpLgl-p5BpVJLso3MxStolAMzspd&export=download&confirm=t", "d72676b22b6796de8be8420457de3c9f122190deb5c5c3ae5645790bd2eacbc9"]
+  ],
+  "scene": [
+    ["models/scene/config.json", "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/config.json", "27452b656a467dbdebdf879dc413d6f3facd2bfe3643824ae66c32c22884b4bd"],
+    ["models/scene/preprocessor_config.json", "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/preprocessor_config.json", "49e2c8f207405d063cf7824f97c2814fa864f8f19ea9e02c9e20a9ff539c6d49"],
+    ["models/scene/pytorch_model.bin", "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/pytorch_model.bin", "c0b2fe11dfecee6f2f1f315f466946e96f4e94813f3f6d660ff3747b83c28cc9"],
+    ["models/scene/merges.txt", "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/merges.txt", "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"],
+    ["models/scene/special_tokens_map.json", "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/special_tokens_map.json", "c4864a9376a8401918425bed71fc14fc0e81f9b59ec45c1cf96cccb2df508eac"],
+    ["models/scene/tokenizer_config.json", "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/tokenizer_config.json", "968a6126200b3c8f68fe955d61da20f3537e641a1deb538dc39fdad142248d72"],
+    ["models/scene/vocab.json", "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/vocab.json", "e089ad92ba36837a0d31433e555c8f45fe601ab5c221d4f607ded32d9f7a4349"],
+    ["models/scene/ade20k_panoptic.json", "https://huggingface.co/datasets/shi-labs/oneformer_demo/resolve/4d683bd5bf84e9c8b5537dce306230bde409fe89/ade20k_panoptic.json", "9d47d3bf5cedeefee0a41888b069bde254bf614f738ae43e4b423d1b2f321427"],
+    ["licenses/OneFormer-LICENSE.txt", "https://raw.githubusercontent.com/SHI-Labs/OneFormer/4962ef6a96ffb76a76771bfa3e8b3587f209752b/LICENSE", "ef5b1fbc15ed7852965f64e98ff690cde0f1394e8f7f128cad78a198eac094cf"],
+    ["licenses/OneFormer-MODEL-CARD.md", "https://huggingface.co/shi-labs/oneformer_ade20k_swin_large/resolve/4a5bac8e64f82681a12db2e151a4c2f4ce6092b2/README.md", "987c2f143f6f899d037e24d0110630fbc6eba57ab73b6e0d8c83868597b4c348"]
+  ],
+  "motip": [
+    ["models/motip-dancetrack.pth", "https://github.com/MCG-NJU/MOTIP/releases/download/v0.1/r50_deformable_detr_motip_dancetrack.pth", "c642793c1f3d526aa8537d59bc6a3d201b44b16099076519ffad5ec379050800"]
+  ]
+}

@@ -6,6 +6,7 @@
   meta.json         動画情報と表示設定
   overlay.png       足元軌跡の重畳画像
   lines.json        カウント線
+  [駅名]_[カメラ番号]_Coord.json  通行量解析システムのカウント線設定ファイル（coord.py）
   counts.csv        線ごとの通過人数
   crossings.csv     1回ごとの通過記録
   count_result.png  重畳画像＋カウント線＋人数
@@ -14,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
@@ -36,10 +38,26 @@ from .counting import (
     save_crossings_csv,
     save_lines,
 )
-from .areas import AREA_KINDS, Area, detect_areas, load_areas, people_in_area, save_areas
+from .areas import Area, detect_areas, load_areas, people_in_area, save_areas, scene_areas
+from .compact import session_state
+from .coord import (
+    COORD_SUFFIX,
+    OVERRIDE_KEYS,
+    CoordSettings,
+    check_count_dir,
+    check_points,
+    coord_name,
+    is_coord,
+    line_values,
+    parse_video_name,
+    read_coord,
+    with_item_points,
+    write_coord,
+)
 from .drawing import default_line_width, draw_overlay, filter_short_tracks, smooth
 from .evaluate import REPEAT_SEC, LineEvaluation, evaluate_line
 from .export import save_image, save_tracks_csv
+from .scene_layout import LAYOUT_FILE, OVERLAY_FILE, PASSAGE, draw_layout, load_layout, passage_support
 from .suspects import SuspectSettings, find_suspects
 from .textdraw import put_texts, text_size
 from .suggest import DEFAULT_CANDIDATES, Suggestion, save_suggestions_csv, suggest_lines
@@ -115,6 +133,7 @@ def write_result(
     for name in (
         "lines.json",
         "count_lines.json",
+        coord_name(*parse_video_name(video.name)[:2]),
         "counts.csv",
         "crossings.csv",
         "count_result.png",
@@ -123,6 +142,8 @@ def write_result(
         "suggestions.json",
         "suggestions.csv",
         "suggestions.png",
+        LAYOUT_FILE,
+        OVERLAY_FILE,
     ):
         (out_dir / name).unlink(missing_ok=True)
     discard_progress(out_dir)  # 最後まで解析できたので、再開用の途中経過はもう要らない
@@ -141,19 +162,28 @@ class Session:
 
     def __init__(self, result_dir: Path):
         self.dir = result_dir
+        self.state_dir = session_state(result_dir)
+        self.compact = self.state_dir != result_dir
         tracks_path = result_dir / "tracks.csv"
-        frame_path = result_dir / "first_frame.png"
+        if self.compact and (self.state_dir / "tracks.csv").is_file():
+            tracks_path = self.state_dir / "tracks.csv"
+        frame_path = self.state_dir / "first_frame.png"
         if not tracks_path.is_file() or not frame_path.is_file():
             raise FileNotFoundError(f"解析結果（tracks.csv / first_frame.png）が見つかりません: {result_dir}")
         self.first_frame = read_image(frame_path)
-        self.meta = load_meta(result_dir / "meta.json")
+        self.meta = load_meta(self.state_dir / "meta.json")
         self.fps = float(self.meta.get("fps") or estimate_fps(tracks_path))
         self.smooth = int(self.meta.get("smooth", DEFAULT_SMOOTH))
         h, w = self.first_frame.shape[:2]
         self.width, self.height = w, h
+        scene = load_layout(self.state_dir, (h, w))
+        self.scene_layout = scene[0] if scene else None
         # 足元が画面外に出た点は使わない（古い解析結果にも効くよう、読み込み時に処理する）
         self.min_points = int(self.meta.get("min_points", 10))
-        self._raw_tracks = split_at_frame_edges(load_tracks_csv(tracks_path), w, h)
+        loaded_tracks = load_tracks_csv(tracks_path)
+        self._raw_tracks = loaded_tracks if self.meta.get("tracks_preprocessed") else split_at_frame_edges(
+            loaded_tracks, w, h
+        )
         # 途切れた追跡線をつなぐ（stitch.py）。つないでから短い線を除く（短い切れ端もつなげるように）
         self.stitch_settings = StitchSettings.from_dict(self.meta.get("stitch"))
         self.stitched = 0  # つないだ箇所の数
@@ -175,23 +205,32 @@ class Session:
         # 誤判定らしい追跡線。利用者が「誤判定ではない」と戻したIDは suspect_ok に入る
         self._suspects_found: dict[int, list[str]] | None = None
         self.suspect_ok: set[int] = {int(t) for t in self.meta.get("suspect_ok", [])}
-        self.suspect_settings = SuspectSettings.from_dict(self.meta.get("suspect_settings"))
+        initial_suspects = SuspectSettings(jump_on=False, zigzag_on=False, offpath_on=False)
+        defaults = initial_suspects.to_dict() if self.compact else None
+        self.suspect_settings = SuspectSettings.from_dict(self.meta.get("suspect_settings", defaults))
         # 同じ人がこの秒数以内に線をまたぎ直したら「重複」とみなす（画面で変えられる）
         self.repeat_sec: float = float(self.meta.get("repeat_sec", REPEAT_SEC))
 
-        self.lines: list[CountLine] = load_lines(result_dir / "lines.json")
+        self.lines: list[CountLine] = load_lines(self.state_dir / "lines.json")
+        # カウント線設定ファイル（Coord.json）のカメラ単位の設定（駅名・カメラ番号・解析方式など）
+        self.coord = CoordSettings.from_dict(self.meta.get("coord"), self.video_name)
         self.counts: list[LineCount] = []
         self.crossings: list[Crossing] = []
         self.evaluations: list[LineEvaluation] = []
         self.recount()
 
-        self.areas: list[Area] = load_areas(result_dir / "areas.json")
+        self.areas: list[Area] = load_areas(self.state_dir / "areas.json")
         # 候補線の探し方: "flow" = 出入口と人流から（標準）、"area" = エリアごと
         # （この機能より前にエリアで候補を探した結果は、エリアのまま開く）
         self.suggest_mode: str = self.meta.get("suggest_mode") or ("area" if self.areas else "flow")
         self.flow_settings = FlowSettings.from_dict(self.meta.get("flow_settings"))
-        self.gateways, self.flows = load_flows(result_dir / "flows.json")
-        self.suggestions: list[Suggestion] = load_suggestions(result_dir / "suggestions.json")
+        self.gateways, self.flows = load_flows(self.state_dir / "flows.json")
+        self.suggestions: list[Suggestion] = load_suggestions(self.state_dir / "suggestions.json")
+        if self.scene_layout is not None:
+            self.suggestions = [
+                suggestion for suggestion in self.suggestions
+                if passage_support(np.stack((suggestion.line.p1, suggestion.line.p2)), self.scene_layout) is not None
+            ]
         self.show_areas = True
         if self.areas and self.lines:
             self.recount()  # エリアが分かったので、すり抜けをエリアの縁まで見て評価し直す
@@ -321,12 +360,106 @@ class Session:
         if recount:
             self.recount()
 
+    def set_line_flag(self, index: int, flag: int) -> None:
+        """線を車イス・ベビーカカウント解析の対象(0)/対象外(1)にする（Coord.json の flag）。"""
+        if 0 <= index < len(self.lines):
+            self.lines[index].bw_flag = 1 if flag else 0
+
+    # ---- カウント線設定ファイルの線ごとの項目（手で決める値） ----
+
+    def coord_values(self, index: int) -> dict:
+        """線 index をファイルに書くときの値（手で決めた値と、自動で決めた値）。"""
+        return line_values(self.lines[index], self.width, self.height)
+
+    def set_coord_points(self, index: int, item: str, points: list) -> None:
+        """線 index の項目 item（line_disp・line_ped・cross_section・矢印・エリア）の座標を決める。
+
+        line_disp は人数を数える線そのものなので、線を動かす（数え直す）。
+        """
+        if not 0 <= index < len(self.lines):
+            return
+        ln = self.lines[index]
+        pts = [[min(max(round(x), 0), self.width), min(max(round(y), 0), self.height)] for x, y in points]
+        if item == "line_disp":
+            check_points(item, pts)
+            (x1, y1), (x2, y2) = pts[::-1] if ln.coord.get("line_disp_swap") else pts
+            ln.x1, ln.y1, ln.x2, ln.y2 = x1, y1, x2, y2
+            self.recount()
+            return
+        ln.coord = self._without_auto(index, with_item_points(ln.coord, self.coord_values(index), item, pts))
+
+    def drag_coord_vertex(self, index: int, item: str, vertex: int, x: float, y: float) -> None:
+        """項目 item の頂点 vertex を (x, y) に動かす（画像上のドラッグ用）。"""
+        if not 0 <= index < len(self.lines):
+            return
+        pts = [list(p) for p in coord_vertices(self.coord_values(index)).get(item, [])]
+        if 0 <= vertex < len(pts):
+            pts[vertex] = [x, y]
+            self.set_coord_points(index, item, pts)
+
+    def set_count_dir(self, index: int, dirs: list[dict]) -> None:
+        """線 index の向き別の情報（dir_caption・dir_idc・dir_name・from_area・to_area）を決める。"""
+        check_count_dir(dirs)
+        if 0 <= index < len(self.lines):
+            ln = self.lines[index]
+            ln.coord = self._without_auto(index, {**ln.coord, "count_dir": [dict(d) for d in dirs]})
+
+    def _without_auto(self, index: int, coord: dict) -> dict:
+        """手で決めた値のうち、自動で決める値と同じになったものは「自動」に戻す（線を動かしたとき一緒に動くように）。"""
+        ln = self.lines[index]
+        out = dict(coord)
+        for key in OVERRIDE_KEYS:
+            if key in out:
+                rest = {k: v for k, v in out.items() if k != key}
+                if line_values(ln, self.width, self.height, rest)[key] == out[key]:
+                    out = rest
+        return out
+
+    def reset_coord_item(self, index: int, item: str | None = None) -> None:
+        """手で決めた値を消して自動に戻す（item を省くと線のすべての項目）。"""
+        if not 0 <= index < len(self.lines):
+            return
+        ln = self.lines[index]
+        if item is None:
+            ln.coord = {}
+        else:
+            key = "area" if item in ("area1", "area2") else item
+            ln.coord = {k: v for k, v in ln.coord.items() if k != key}
+
+    def is_coord_manual(self, index: int, item: str) -> bool:
+        key = "area" if item in ("area1", "area2") else item
+        return 0 <= index < len(self.lines) and key in self.lines[index].coord
+
+    def set_coord(self, settings: CoordSettings) -> None:
+        self.coord = settings
+
+    @property
+    def coord_path(self) -> Path:
+        """結果フォルダに自動保存するカウント線設定ファイル（[駅名]_[カメラ番号]_Coord.json）。"""
+        return self.dir / (self.coord.filename + COORD_SUFFIX)
+
     def export_lines(self, path: Path) -> None:
         export_lines_json(path, self.lines, self.width, self.height, self.video_name)
 
+    def export_coord(self, path: Path) -> None:
+        write_coord(path, self.lines, self.width, self.height, self.coord)
+
     def import_lines(self, path: Path, replace: bool = True) -> str:
-        """JSON からカウント線を読み込む。戻り値は利用者向けの注意書き（なければ空）。"""
-        lines, note = import_lines_json(path, self.width, self.height)
+        """JSON からカウント線を読み込む。戻り値は利用者向けの注意書き（なければ空）。
+
+        カウント線設定ファイル（Coord.json）と、このツールの count_lines.json のどちらも読める。
+        Coord.json を置き換えで読んだときは、解析方式などのカメラ単位の設定も読み込む。
+        """
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError) as e:
+            raise ValueError(f"JSON として読めませんでした: {e}") from e
+        if is_coord(data):
+            lines, settings, note = read_coord(path, self.width, self.height)
+            if replace:
+                self.coord = CoordSettings.from_dict({**self.coord.to_dict(), **settings})
+        else:
+            lines, note = import_lines_json(path, self.width, self.height)
         self.lines = lines if replace else self.lines + lines
         self.recount()
         return note
@@ -372,7 +505,8 @@ class Session:
         return self._tracks_xy
 
     def auto_detect_areas(self) -> None:
-        self.areas = detect_areas(self.tracks_xy, self.width, self.height)
+        green = scene_areas(self.scene_layout) if self.scene_layout is not None else []
+        self.areas = green or detect_areas(self.tracks_xy, self.width, self.height)
         self.suggestions = []
         self.recount()  # すり抜けの評価はエリアの縁まで見るので、エリアが変わったら評価し直す
 
@@ -403,6 +537,7 @@ class Session:
 
     def area_changed(self, index: int) -> None:
         """エリアの形が変わったら、そのエリアの古い候補は消す。"""
+        self.areas[index].from_scene = False
         self.suggestions = [sg for sg in self.suggestions if sg.area_index != index]
         self.recount()
 
@@ -449,6 +584,8 @@ class Session:
             if should_stop is not None and should_stop():
                 break
             people = self.area_people(i)
+            if area.from_scene and not people:
+                continue
 
             def area_progress(done, total, i=i):
                 if progress is not None:
@@ -471,6 +608,7 @@ class Session:
                 repeat_sec=self.repeat_sec,
                 top_k=top_k,
                 progress=area_progress,
+                scene_layout=self.scene_layout,
             )
         return results
 
@@ -478,7 +616,9 @@ class Session:
         results: list[Suggestion] = []
         # 線は人流の向きに合わせ、全員が歩く通路（誤判定らしい線は除く）の縁から縁まで引く
         normal_xy = {t: xy for t, xy in self.tracks_xy.items() if t not in self.suspects}
-        region = walk_mask(normal_xy, self.width, self.height)
+        green = self.scene_layout == PASSAGE if self.scene_layout is not None else None
+        from_scene = green is not None and bool(green.any())
+        region = green.astype(np.uint8) if from_scene else walk_mask(normal_xy, self.width, self.height)
         for i, flow in enumerate(list(self.flows)):
             if should_stop is not None and should_stop():
                 break
@@ -496,7 +636,7 @@ class Session:
                     raise SuggestionCancelled()
 
             found = suggest_lines(
-                Area(kind="passage", polygon=polygon),
+                Area(kind="passage", polygon=polygon, from_scene=from_scene),
                 -1,
                 self.tracks,
                 self.width,
@@ -511,6 +651,7 @@ class Session:
                 progress=flow_progress,
                 candidates=candidates,
                 target_ids=set(flow.track_ids),
+                scene_layout=self.scene_layout,
             )
             for sg in found:
                 sg.flow_index = i
@@ -557,6 +698,7 @@ class Session:
         selected_line: int | None = None,
         highlight_track: int | None = None,
         show_lines: bool = True,
+        coord_preview: tuple[int, str | None] | None = None,
     ) -> np.ndarray:
         """重畳画像に、エリア・候補線・カウント線・通過位置を描いた画像。
 
@@ -565,6 +707,8 @@ class Session:
         img = self.overlay(all_tracks).copy()
         thick = max(2, round(3 * self.scale))
         if self.show_areas:
+            if self.scene_layout is not None:
+                draw_layout(img, self.scene_layout)
             if self.suggest_mode == "flow":
                 self.draw_flows(img, highlight=highlight_area)
                 # 人流を選んでいるときは、その人流の候補だけを描く
@@ -579,6 +723,9 @@ class Session:
             cv2.polylines(img, [pts], False, (255, 255, 255), thick + 2, cv2.LINE_AA)
         if not show_lines:
             return img
+        if coord_preview is not None and coord_preview[0] is not None and coord_preview[0] < len(self.lines):
+            # カウント線設定ファイルに書く、選んだ線の断面・矢印・エリア・面積方式の線
+            draw_coord_preview(img, self.coord_values(coord_preview[0]), self.scale, coord_preview[1])
         for i, line in enumerate(self.lines):
             draw_count_line(img, line, line.label(i), line_color(i), thick, self.scale, selected=i == selected_line)
         if selected_line is not None and selected_line < len(self.evaluations):
@@ -696,6 +843,8 @@ class Session:
     def render_suggestions_image(self) -> np.ndarray:
         """保存用: エリアと候補線と各候補の人数。"""
         img = self.overlay(all_tracks=True).copy()
+        if self.scene_layout is not None:
+            draw_layout(img, self.scene_layout)
         thick = max(2, round(3 * self.scale))
         if self.suggest_mode == "flow":
             self.draw_flows(img)
@@ -760,22 +909,41 @@ class Session:
             "grid": self.grid,
             "dim": self.dim,
         }
-        (self.dir / "meta.json").write_text(json.dumps(self.meta, ensure_ascii=False, indent=2), encoding="utf-8")
+        previous = self.meta.get("coord_file")
+        self.meta["coord"] = self.coord.to_dict()
+        self.meta["coord_file"] = self.coord_path.name
+        (self.state_dir / "meta.json").write_text(json.dumps(self.meta, ensure_ascii=False, indent=2), encoding="utf-8")
         save_image(self.dir / "overlay.png", self.overlay(all_tracks=True))
-        save_lines(self.dir / "lines.json", self.lines)
+        save_lines(self.state_dir / "lines.json", self.lines)
+        self.export_coord(self.coord_path)
+        # 駅名・カメラ番号を変えたら、前の名前で自動保存したファイルは消す（古い設定が残らないように）
+        if previous and previous != self.coord_path.name and previous.endswith(COORD_SUFFIX) and "/" not in previous \
+                and "\\" not in previous:
+            (self.dir / previous).unlink(missing_ok=True)
+        self.save_candidate_outputs()
+        if self.compact:
+            return
         save_counts_csv(self.dir / "counts.csv", self.lines, self.counts, self.evaluations)
         save_crossings_csv(self.dir / "crossings.csv", self.crossings, self.fps, self.lines)
-        export_lines_json(self.dir / "count_lines.json", self.lines, self.width, self.height, self.video_name)
         save_image(self.dir / "count_result.png", self.render_with_summary())
-        save_areas(self.dir / "areas.json", self.areas)
-        save_flows(self.dir / "flows.json", self.gateways, self.flows)
-        save_suggestions(self.dir / "suggestions.json", self.suggestions)
-        if self.suggestions:
+
+    def save_candidate_outputs(self) -> None:
+        """Save candidate artifacts without rewriting the adopted lines and counts."""
+        save_areas(self.state_dir / "areas.json", self.areas)
+        save_flows(self.state_dir / "flows.json", self.gateways, self.flows)
+        save_suggestions(self.state_dir / "suggestions.json", self.suggestions)
+        if self.suggestions and not self.compact:
             save_suggestions_csv(self.dir / "suggestions.csv", self.suggestions, [self.suggestion_place(sg) for sg in self.suggestions])
             save_image(self.dir / "suggestions.png", self.render_suggestions_image())
-        else:
+        elif not self.compact:
             (self.dir / "suggestions.csv").unlink(missing_ok=True)
             (self.dir / "suggestions.png").unlink(missing_ok=True)
+        if self.meta.get("suggest_mode") != self.suggest_mode:
+            self.meta["suggest_mode"] = self.suggest_mode
+            with tempfile.TemporaryDirectory(dir=self.state_dir) as name:
+                metadata = Path(name) / "meta.json"
+                metadata.write_text(json.dumps(self.meta, ensure_ascii=False, indent=2), encoding="utf-8")
+                metadata.replace(self.state_dir / "meta.json")
 
     def summary_lines(self) -> list[str]:
         if not self.lines:
@@ -873,6 +1041,64 @@ def draw_count_line(img: np.ndarray, line: CountLine, label: str, color, thick: 
         y = min(max(pos[1] - th / 2 - 2, 2), h - th - 4)
         items.append((text, (x, y), size, color))
     put_texts(img, items)
+
+
+COORD_AREA_COLORS = ((255, 160, 60), (90, 210, 90))  # area○-1（青系）、area○-2（緑系）
+COORD_ITEM_COLORS = {
+    "line_ped": (0, 140, 255),  # 橙
+    "cross_section": (0, 200, 255),  # 黄橙
+    "in_arrow": (0, 0, 255),  # 赤
+    "out_arrow": (255, 0, 255),  # 桃
+}
+COORD_ITEM_LABELS = {"line_ped": "line_ped", "cross_section": "cross_section", "in_arrow": "IN", "out_arrow": "OUT",
+                     "area1": "area-1", "area2": "area-2"}
+COORD_DRAG_ITEMS = ("line_ped", "cross_section", "in_arrow", "out_arrow", "area1", "area2")
+
+
+def coord_vertices(values: dict) -> dict[str, list[list[int]]]:
+    """画面で動かせる項目ごとの頂点（描く順）。"""
+    return {"area1": values["area"][0], "area2": values["area"][1], "cross_section": values["cross_section"],
+            "line_ped": values["line_ped"], "in_arrow": values["in_arrow"], "out_arrow": values["out_arrow"]}
+
+
+def draw_coord_preview(img: np.ndarray, values: dict, scale: float, highlight: str | None = None) -> None:
+    """カウント線設定ファイルに書く値（エリア・断面・矢印・面積方式の線）を、画像に重ねて描く。"""
+    thick = max(2, round(2 * scale))
+    verts = coord_vertices(values)
+    fill = img.copy()
+    for k, key in enumerate(("area1", "area2")):
+        cv2.fillPoly(fill, [np.round(np.array(verts[key])).astype(np.int32)], COORD_AREA_COLORS[k])
+    cv2.addWeighted(fill, 0.16, img, 0.84, 0, dst=img)
+    for k, key in enumerate(("area1", "area2")):
+        pts = np.round(np.array(verts[key])).astype(np.int32)
+        cv2.polylines(img, [pts], True, (0, 0, 0), thick + 2, cv2.LINE_AA)
+        cv2.polylines(img, [pts], True, COORD_AREA_COLORS[k], thick, cv2.LINE_AA)
+    section = np.round(np.array(verts["cross_section"])).astype(np.int32)
+    cv2.polylines(img, [section], True, (0, 0, 0), thick + 2, cv2.LINE_AA)
+    cv2.polylines(img, [section], True, COORD_ITEM_COLORS["cross_section"], thick, cv2.LINE_AA)
+    ped = [tuple(int(v) for v in np.round(p)) for p in verts["line_ped"]]
+    cv2.line(img, ped[0], ped[1], (0, 0, 0), thick + 2, cv2.LINE_AA)
+    cv2.line(img, ped[0], ped[1], COORD_ITEM_COLORS["line_ped"], thick, cv2.LINE_AA)
+    for key in ("in_arrow", "out_arrow"):
+        a, b = [tuple(int(v) for v in np.round(p)) for p in verts[key]]
+        cv2.arrowedLine(img, a, b, (0, 0, 0), thick + 3, cv2.LINE_AA, tipLength=0.25)
+        cv2.arrowedLine(img, a, b, COORD_ITEM_COLORS[key], thick + 1, cv2.LINE_AA, tipLength=0.25)
+    r = thick + 4
+    labels = []
+    size = max(14, round(15 * max(scale, 0.9)))
+    h, w = img.shape[:2]
+    for key in COORD_DRAG_ITEMS:
+        color = COORD_ITEM_COLORS.get(key, COORD_AREA_COLORS[int(key[-1]) - 1] if key.startswith("area") else (255, 255, 255))
+        for p in verts[key]:
+            c = (round(p[0]), round(p[1]))
+            cv2.circle(img, c, r + (2 if key == highlight else 0), (0, 0, 0), -1, cv2.LINE_AA)
+            cv2.circle(img, c, r - 2 + (2 if key == highlight else 0), (255, 255, 255) if key == highlight else color, -1,
+                       cv2.LINE_AA)
+        x, y = verts[key][0]
+        text = COORD_ITEM_LABELS[key]
+        tw, th = text_size(text, size)
+        labels.append((text, (min(max(x + r + 2, 2), w - tw - 2), min(max(y - th - r, 2), h - th - 4)), size, color))
+    put_texts(img, labels)
 
 
 def _put_centered(img, text: str, pos: np.ndarray, font_scale: float, color, thick: int) -> None:

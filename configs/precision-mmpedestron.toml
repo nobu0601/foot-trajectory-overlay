@@ -1,0 +1,28 @@
+# Highest raw HOTA among configurations detecting pedestrians from the source video.
+device = "cuda:0"
+checkpoint_frames = 1
+
+[detector]
+backend = "mmpedestron"
+[detector.assets]
+worker = "../scripts/run_mmpedestron.py"
+source_manifest = "../repos/MMPedestron/SOURCE.json"
+config = "../repos/MMPedestron/configs/mmpedestron/crowdhuman/mmpedestron_crowdhuman_2x.py"
+weights = "../models/mmpedestron-crowdhuman.safetensors"
+[detector.options]
+width = 640
+height = 384
+confidence = 0.05
+
+[tracker]
+backend = "ocsort"
+[tracker.options]
+track_low_thresh = 0.05
+track_high_thresh = 0.25
+new_track_thresh = 0.35
+buffer_sec = 2.0
+match_thresh = 0.8
+fuse_score = true
+delta_t = 3
+inertia = 0.2
+use_byte = true

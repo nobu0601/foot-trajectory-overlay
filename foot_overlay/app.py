@@ -7,12 +7,13 @@
   ② 確認      見やすさの調整と、誤判定らしい追跡線の確認・判定基準の調整
   ③ 候補      エリアを決めて、数えやすいカウント線の候補を自動で探す（任意）
   ④ カウント線 線を引く・端をドラッグで調整・名前と IN/OUT の向きを決める
-  ⑤ 書き出し  カウント線を JSON で保存・読み込み、画像を保存
+  ⑤ 書き出し  カウント線設定ファイル（[駅名]_[カメラ番号]_Coord.json）の書き出し・読み込み、画像を保存
 結果は 動画名_overlay/ フォルダに自動保存される。
 """
 
 from __future__ import annotations
 
+import copy
 import os
 import queue
 import shutil
@@ -29,11 +30,13 @@ import cv2
 from PIL import Image, ImageTk
 
 from .areas import AREA_KINDS
+from .coord import (MODEL_AREA, MODEL_TRACK, NAME_MAX, CoordSettings, item_points, line_name_problem,
+                    parse_points)
 from .counting import CountLine
 from .drawing import filter_short_tracks
 from .export import save_image
 from .stitch import KEEP_MIN_POINTS, StitchSettings
-from .session import Session, SuggestionCancelled, line_color, write_result
+from .session import COORD_DRAG_ITEMS, Session, SuggestionCancelled, coord_vertices, line_color, write_result
 from .suspects import SuspectSettings, reason_text
 from .resume import progress_info
 from .tracking import TrackingCancelled, open_video, track_video
@@ -56,6 +59,13 @@ MAX_LINE_WIDTH = 15
 PICK_PX = 12  # 頂点・線の端をつかめる距離（画面上のpx）
 KIND_KEYS = list(AREA_KINDS)
 KIND_LABELS = [AREA_KINDS[k] for k in KIND_KEYS]
+# ⑤の線ごとの詳細設定の項目（○は線の番号）
+COORD_ROWS = (
+    ("line_disp", "line_disp（追跡方式）"), ("line_ped", "line_ped（面積方式）"), ("cross_section", "cross_section（断面）"),
+    ("in_arrow", "in_arrow（IN の矢印）"), ("out_arrow", "out_arrow（OUT の矢印）"),
+    ("area1", "area○-1"), ("area2", "area○-2"),
+)
+DIR_AREAS = ("area-1", "area-2")
 
 # 色（画面の部品用）
 ACCENT = "#1f6feb"
@@ -74,7 +84,7 @@ STEPS = [
     ("lines", "④線", "④ カウント線を決める",
      "画像を2回クリックして線を引きます。線の端の丸はドラッグで動かせます。名前と IN の向きもここで決めます。"),
     ("export", "⑤出力", "⑤ 結果を書き出す",
-     "カウント線を JSON で保存・読み込みしたり、画像を保存したりします。人数などは自動で保存されています。"),
+     "駅名・カメラ番号・解析方式を決めて、カウント線設定ファイル（Coord.json）を書き出します。人数などは自動で保存されています。"),
 ]
 STEP_KEYS = [s[0] for s in STEPS]
 LEGEND_SUGGEST = {
@@ -162,6 +172,8 @@ class App(tk.Tk):
         self.area_draft: list[tuple[float, float]] | None = None  # 手で追加中のエリアの頂点
         self.vertex_drag: tuple[int, int] | None = None  # ドラッグ中の (エリア番号, 頂点番号)
         self.line_drag: tuple[int, int] | None = None  # ドラッグ中の (線番号, 0=始点/1=終点)
+        self.coord_drag: tuple[str, int] | None = None  # ⑤でドラッグ中の (項目, 頂点番号)
+        self.coord_item = "line_ped"  # ⑤で選んでいる項目
         self.cursor: tuple[float, float] | None = None
         self.messages: queue.Queue = queue.Queue()
         self._setting = False  # 画面の値をプログラムから設定している最中（変更イベントを無視する）
@@ -612,6 +624,11 @@ class App(tk.Tk):
         self.btn_rename.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.btn_reverse = ttk.Button(brow, text="IN と OUT を入れ替え", command=self.reverse_line)
         self.btn_reverse.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        # 選んだ線を車イス・ベビーカ解析の対象外にする（カウント線設定ファイルの flag。チェック有 = 対象外 = 1）
+        self.bw_off_var = tk.BooleanVar(value=False)
+        self.chk_bw_off = ttk.Checkbutton(box2, text="選んだ線を車イス・ベビーカ解析の対象外にする",
+                                          variable=self.bw_off_var, command=self.on_bw_flag_change)
+        self.chk_bw_off.pack(anchor=tk.W, pady=(4, 0))
         brow2 = ttk.Frame(box2)
         brow2.pack(fill=tk.X, pady=(4, 0))
         self.btn_delete = ttk.Button(brow2, text="選んだ線を削除", command=self.delete_selected_line)
@@ -637,14 +654,40 @@ class App(tk.Tk):
     # ---------- ⑤ 書き出し ----------
 
     def _build_export(self, f) -> None:
-        box = self._section(f, "カウント線の情報（JSON）")
-        ttk.Label(box, text="名前・始点と終点の座標・IN の向き・画像の大きさを書き出します。\n"
-                            "書き出した JSON は、別の動画の結果にも読み込めます（画像の大きさが違えば座標を合わせます）。",
+        box = self._section(f, "カウント線設定ファイル（[駅名]_[カメラ番号]_Coord.json）")
+        ttk.Label(box, text="通行量解析システムで使う形式で書き出します。結果フォルダにも自動で保存されます。\n"
+                            "追跡方式の線（line_disp）と面積方式の線（line_ped）には、④で引いた線を書きます。",
                   style="Guide.TLabel", wraplength=350, justify=tk.LEFT).pack(anchor=tk.W, pady=(0, 6))
-        self.btn_export = ttk.Button(box, text="JSON に書き出す…", style="Primary.TButton", command=self.export_json)
+        grid = ttk.Frame(box)
+        grid.pack(fill=tk.X)
+        self.coord_vars: dict[str, tk.StringVar] = {}
+        for row, (key, label) in enumerate((("station", "駅名"), ("camera", "カメラ番号"), ("name", "カメラ名・場所"))):
+            ttk.Label(grid, text=label).grid(row=row, column=0, sticky=tk.W, pady=2)
+            var = tk.StringVar()
+            entry = ttk.Entry(grid, textvariable=var, width=26)
+            entry.grid(row=row, column=1, sticky=tk.EW, padx=(8, 0), pady=2)
+            entry.bind("<FocusOut>", lambda e: self.on_coord_change())
+            entry.bind("<Return>", lambda e: self.on_coord_change())
+            self.coord_vars[key] = var
+        grid.columnconfigure(1, weight=1)
+        self.coord_file_var = tk.StringVar()
+        ttk.Label(box, textvariable=self.coord_file_var, style="Guide.TLabel").pack(anchor=tk.W, pady=(2, 4))
+        # 要領書 2.2 (6): チェック無 = 面積方式(0)、チェック有 = 追跡方式(1)
+        self.model_track_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(box, text="人数カウントを追跡方式で解析する（外すと面積方式）",
+                        variable=self.model_track_var, command=self.on_coord_change).pack(anchor=tk.W)
+        self.cam_off_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(box, text="このカメラを車イス・ベビーカ解析の対象外にする",
+                        variable=self.cam_off_var, command=self.on_coord_change).pack(anchor=tk.W, pady=(2, 6))
+        self.btn_export = ttk.Button(box, text="カウント線設定ファイルを書き出す…", style="Primary.TButton",
+                                     command=self.export_json)
         self.btn_export.pack(fill=tk.X)
-        self.btn_import = ttk.Button(box, text="JSON から読み込む…", command=self.import_json)
+        self.btn_import = ttk.Button(box, text="カウント線設定ファイルを読み込む…", command=self.import_json)
         self.btn_import.pack(fill=tk.X, pady=(6, 0))
+        ttk.Label(box, text="このツールの以前の count_lines.json も読み込めます。",
+                  style="Guide.TLabel", wraplength=350, justify=tk.LEFT).pack(anchor=tk.W, pady=(4, 0))
+
+        self._build_coord_lines(f)
 
         box2 = self._section(f, "画像")
         self.btn_save_view = ttk.Button(box2, text="いま表示している画像を保存…", command=self.save_view_image)
@@ -654,11 +697,212 @@ class App(tk.Tk):
         ttk.Label(box3, text="結果フォルダ（動画名_overlay）に、次のファイルが自動で保存されます。\n"
                              "・counts.csv: 線ごとの IN・OUT・合計・重複・信頼度\n"
                              "・crossings.csv: 1回ごとの通過記録\n"
-                             "・count_lines.json: カウント線の情報\n"
+                             "・[駅名]_[カメラ番号]_Coord.json: カウント線設定ファイル\n"
                              "・count_result.png: カウント線と人数の画像",
                   justify=tk.LEFT, wraplength=350).pack(anchor=tk.W)
         self.btn_folder2 = ttk.Button(box3, text="結果フォルダを開く", command=self.open_result_folder)
         self.btn_folder2.pack(fill=tk.X, pady=(8, 0))
+
+    def _build_coord_lines(self, f) -> None:
+        """線ごとのカウント線設定ファイルの項目（座標・向き別の情報・フラグ）。"""
+        box = self._section(f, "線ごとの詳細設定")
+        ttk.Label(box, text="線を選ぶと、ファイルに書く値が一覧に出ます。「自動」の項目は④の線から計算し、座標を入力するか"
+                            "画像の丸をドラッグすると「手動」になります（線を動かしても手動の値は動きません）。",
+                  style="Guide.TLabel", wraplength=350, justify=tk.LEFT).pack(anchor=tk.W, pady=(0, 6))
+        self.coord_line_var = tk.StringVar()
+        self.coord_line_box = ttk.Combobox(box, textvariable=self.coord_line_var, state="readonly")
+        self.coord_line_box.pack(fill=tk.X)
+        self.coord_line_box.bind("<<ComboboxSelected>>", self.on_coord_line_pick)
+        row = ttk.Frame(box)
+        row.pack(fill=tk.X, pady=(4, 0))
+        self.btn_rename2 = ttk.Button(row, text="名前を変える…", command=self.rename_line)
+        self.btn_rename2.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.btn_reverse2 = ttk.Button(row, text="IN と OUT を入れ替え", command=self.reverse_line)
+        self.btn_reverse2.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 0))
+        self.chk_bw_off2 = ttk.Checkbutton(box, text="この線を車イス・ベビーカ解析の対象外にする（flag）",
+                                           variable=self.bw_off_var, command=self.on_bw_flag_change)
+        self.chk_bw_off2.pack(anchor=tk.W, pady=(4, 6))
+
+        self.coord_table = ttk.Treeview(box, columns=("item", "points", "mode"), show="headings", height=7,
+                                        selectmode="browse")
+        for col, text, width in (("item", "項目", 120), ("points", "座標", 190), ("mode", "設定", 44)):
+            self.coord_table.heading(col, text=text)
+            self.coord_table.column(col, width=width, minwidth=30, stretch=False)
+        self.coord_table.pack(fill=tk.X)
+        self.coord_table.bind("<<TreeviewSelect>>", self.on_coord_item_select)
+        self.coord_table.bind("<Double-Button-1>", lambda e: self.edit_coord_points())
+        row2 = ttk.Frame(box)
+        row2.pack(fill=tk.X, pady=(4, 0))
+        self.btn_coord_edit = ttk.Button(row2, text="座標を入力…", command=self.edit_coord_points)
+        self.btn_coord_edit.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self.btn_coord_reset = ttk.Button(row2, text="自動に戻す", command=self.reset_coord_item)
+        self.btn_coord_reset.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4)
+        self.btn_coord_reset_all = ttk.Button(row2, text="すべて自動に戻す", command=lambda: self.reset_coord_item(True))
+        self.btn_coord_reset_all.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Label(box, text="座標は画像のピクセル（左上が原点）。「100,200 300,400」のように x,y を並べて入力します。\n"
+                            "丸をドラッグすると動かせます（選んだ項目の丸を優先してつかみます）。",
+                  style="Guide.TLabel", wraplength=350, justify=tk.LEFT).pack(anchor=tk.W, pady=(4, 6))
+
+        ttk.Label(box, text="向き別の情報（count_dir）", font=self.font_bold).pack(anchor=tk.W)
+        grid = ttk.Frame(box)
+        grid.pack(fill=tk.X, pady=(2, 0))
+        self.dir_vars: list[dict[str, tk.StringVar]] = []
+        for col, text in enumerate(("", "dir_caption", "dir_name", "dir_idc", "from_area", "to_area")):
+            ttk.Label(grid, text=text, style="Guide.TLabel").grid(row=0, column=col, sticky=tk.W, padx=1)
+        for k, label in enumerate(("IN", "OUT"), start=1):
+            ttk.Label(grid, text=label).grid(row=k, column=0, sticky=tk.W)
+            vars_ = {key: tk.StringVar() for key in ("caption", "name", "idc", "from", "to")}
+            self.dir_vars.append(vars_)
+            for col, (key, width, values) in enumerate((("caption", 4, None), ("name", 5, None), ("idc", 3, ("0", "1")),
+                                                        ("from", 8, DIR_AREAS), ("to", 8, DIR_AREAS)), start=1):
+                if values is None:
+                    w = ttk.Entry(grid, textvariable=vars_[key], width=width)
+                    w.bind("<FocusOut>", lambda e: self.on_dir_change())
+                    w.bind("<Return>", lambda e: self.on_dir_change())
+                else:
+                    w = ttk.Combobox(grid, textvariable=vars_[key], values=values, width=width, state="readonly")
+                    w.bind("<<ComboboxSelected>>", lambda e: self.on_dir_change())
+                w.grid(row=k, column=col, padx=1, pady=2)
+        ttk.Label(box, text="dir_idc: 面積方式の線（line_ped）の始点→終点を見て、右から左への移動が 0、その逆が 1。\n"
+                            "from_area / to_area: area-1 か area-2（この線の area○-1 か area○-2。○は線の番号）。",
+                  style="Guide.TLabel", wraplength=350, justify=tk.LEFT).pack(anchor=tk.W, pady=(2, 0))
+
+    # ---------- 線ごとの詳細設定 ----------
+
+    def update_coord_detail(self) -> None:
+        """⑤の「線ごとの詳細設定」を、選んでいる線の値に合わせる。"""
+        if not hasattr(self, "coord_table"):
+            return
+        s = self.session
+        valid = s is not None and self.selected_line is not None and self.selected_line < len(s.lines)
+        self._setting = True
+        self.coord_line_box["values"] = [ln.label(i) for i, ln in enumerate(s.lines)] if s is not None else []
+        self.coord_line_var.set(s.lines[self.selected_line].label(self.selected_line) if valid else "")
+        self.coord_table.delete(*self.coord_table.get_children())
+        for vars_ in self.dir_vars:
+            for var in vars_.values():
+                var.set("")
+        if valid:
+            i = self.selected_line
+            values = s.coord_values(i)
+            for key, label in COORD_ROWS:
+                text = "  ".join(f"({x},{y})" for x, y in item_points(values, key))
+                mode = "④の線" if key == "line_disp" else ("手動" if s.is_coord_manual(i, key) else "自動")
+                self.coord_table.insert("", tk.END, iid=key, values=(label.replace("○", str(i + 1)), text, mode))
+            if self.coord_item in self.coord_table.get_children():
+                self.coord_table.selection_set(self.coord_item)
+            for vars_, d in zip(self.dir_vars, values["count_dir"]):
+                vars_["caption"].set(d["dir_caption"])
+                vars_["name"].set(d["dir_name"])
+                vars_["idc"].set(str(d["dir_idc"]))
+                vars_["from"].set(DIR_AREAS[d["from_area"] - 1])
+                vars_["to"].set(DIR_AREAS[d["to_area"] - 1])
+        self._setting = False
+
+    def coord_changed(self) -> None:
+        """手で決める値を変えたあと（人数は変わらないので、描き直しと保存だけ）。"""
+        self.render_dirty = True
+        self.update_coord_detail()
+        self.schedule_redraw()
+        self.schedule_save()
+
+    def on_coord_line_pick(self, _event=None) -> None:
+        index = self.coord_line_box.current()
+        if index >= 0 and self.session is not None and index < len(self.session.lines):
+            self.select_line(index)
+
+    def on_coord_item_select(self, _event=None) -> None:
+        sel = self.coord_table.selection()
+        if sel and not self._setting and sel[0] != self.coord_item:
+            self.coord_item = sel[0]
+            self.render_dirty = True
+            self.schedule_redraw()
+
+    def edit_coord_points(self) -> None:
+        i = self._need_line()
+        if i is None:
+            return
+        s, key = self.session, self.coord_item
+        label = dict(COORD_ROWS).get(key, key).replace("○", str(i + 1))
+        current = "  ".join(f"{x},{y}" for x, y in item_points(s.coord_values(i), key))
+        while True:
+            text = simpledialog.askstring(APP_TITLE, f"{label} の座標（x,y を空白で区切って並べる）:", initialvalue=current,
+                                          parent=self)
+            if text is None:
+                return
+            try:
+                points = parse_points(text)
+                s.set_coord_points(i, key, points)
+                break
+            except ValueError as e:
+                current = text
+                messagebox.showwarning(APP_TITLE, str(e), parent=self)
+        if key == "line_disp":
+            self.lines_changed()
+        else:
+            self.coord_changed()
+
+    def reset_coord_item(self, everything: bool = False) -> None:
+        i = self._need_line()
+        if i is None:
+            return
+        key = None if everything else self.coord_item
+        if key == "line_disp":
+            messagebox.showinfo(APP_TITLE, "line_disp は④で引いた線そのものです。④で動かしてください。")
+            return
+        self.session.reset_coord_item(i, key)
+        self.coord_changed()
+
+    def on_dir_change(self) -> None:
+        s = self.session
+        if s is None or self._setting or self.selected_line is None or self.selected_line >= len(s.lines):
+            return
+        try:
+            dirs = [{"dir_caption": v["caption"].get().strip(), "dir_name": v["name"].get().strip(),
+                     "dir_idc": int(v["idc"].get() or -1), "from_area": DIR_AREAS.index(v["from"].get()) + 1,
+                     "to_area": DIR_AREAS.index(v["to"].get()) + 1} for v in self.dir_vars]
+            s.set_count_dir(self.selected_line, dirs)
+        except ValueError as e:
+            messagebox.showwarning(APP_TITLE, str(e), parent=self)
+            self.update_coord_detail()
+            return
+        self.coord_changed()
+
+    def pick_coord_vertex(self, sx: float, sy: float) -> tuple[str, int] | None:
+        """選んでいる線の、動かせる丸（項目, 頂点の番号）。選んでいる項目の丸を優先する。"""
+        s = self.session
+        i = self.selected_line
+        if s is None or i is None or i >= len(s.lines):
+            return None
+        verts = coord_vertices(s.coord_values(i))
+        order = [self.coord_item] + [k for k in COORD_DRAG_ITEMS if k != self.coord_item]
+        for key in order:
+            if key not in verts:
+                continue
+            best, best_d = None, PICK_PX
+            for vi, (x, y) in enumerate(verts[key]):
+                px, py = self.to_screen(x, y)
+                d = ((px - sx) ** 2 + (py - sy) ** 2) ** 0.5
+                if d <= best_d:
+                    best, best_d = (key, vi), d
+            if best is not None:
+                return best
+        return None
+
+    def on_coord_press(self, event) -> None:
+        picked = self.pick_coord_vertex(event.x, event.y)
+        if picked is not None:
+            self.coord_drag = picked
+            self.coord_item = picked[0]
+            self.update_coord_detail()
+            self.render_dirty = True
+            self.schedule_redraw()
+            return
+        endpoint = self.pick_endpoint(event.x, event.y)  # 線そのもの（line_disp）の端
+        if endpoint is not None:
+            self.line_drag = endpoint
+            self.coord_item = "line_disp"
+            self.select_line(endpoint[0])
 
     # ================= 手順の切り替え =================
 
@@ -909,6 +1153,7 @@ class App(tk.Tk):
         self.start_scale.set(0)
         self.end_scale.set(duration)
         self.repeat_var.set(round(session.repeat_sec, 1))
+        self.update_coord_widgets()
         self.mode_var.set(session.suggest_mode)
         self.angle_var.set(round(session.flow_settings.min_angle))
         self.show_mode_widgets(session.suggest_mode)
@@ -995,7 +1240,7 @@ class App(tk.Tk):
         self.pending = None
         carry = None
         if self.session is not None and self.carry_var.get():
-            carry = ([CountLine(ln.x1, ln.y1, ln.x2, ln.y2, ln.name) for ln in self.session.lines],
+            carry = ([CountLine(ln.x1, ln.y1, ln.x2, ln.y2, ln.name, ln.bw_flag, copy.deepcopy(ln.coord)) for ln in self.session.lines],
                      self.session.width, self.session.height)
         self.flush_save()
         self.write_queue_summary()
@@ -1272,6 +1517,8 @@ class App(tk.Tk):
                 self.on_area_press(event)
         elif self.step == "lines":
             self.on_line_press(event)
+        elif self.step == "export":
+            self.on_coord_press(event)
 
     def on_drag(self, event) -> None:
         if self.session is None:
@@ -1281,6 +1528,13 @@ class App(tk.Tk):
             self.session.areas[ai].polygon[vi] = list(self.to_image_clamped(event.x, event.y))
             self.render_dirty = True
             self.schedule_redraw()
+        elif self.coord_drag is not None:
+            key, vi = self.coord_drag
+            i = self.selected_line
+            if i is not None and i < len(self.session.lines):
+                self.session.drag_coord_vertex(i, key, vi, *self.to_image_clamped(event.x, event.y))
+                self.render_dirty = True
+                self.schedule_redraw()
         elif self.line_drag is not None:
             li, which = self.line_drag
             x, y = self.to_image_clamped(event.x, event.y)
@@ -1299,6 +1553,9 @@ class App(tk.Tk):
             self.areas_changed()
             if had:
                 self.status_var.set(f"E{ai + 1} の形を変えたので、このエリアの候補線を消しました。もう一度「候補を探す」を押してください。")
+        elif self.coord_drag is not None:
+            self.coord_drag = None
+            self.coord_changed()
         elif self.line_drag is not None:
             li, _ = self.line_drag
             self.line_drag = None
@@ -1425,12 +1682,63 @@ class App(tk.Tk):
         if i is None:
             return
         ln = self.session.lines[i]
-        name = simpledialog.askstring(APP_TITLE, "カウント線の名前（例: 改札口、1階エスカレーター）:",
-                                      initialvalue=ln.label(i), parent=self)
-        if name is None:
-            return
+        name = ln.label(i)
+        while True:
+            name = simpledialog.askstring(
+                APP_TITLE, f"カウント線の名前（例: No.1、改札口）:\n{NAME_MAX}文字以内、半角スペースと「,」は使えません。",
+                initialvalue=name, parent=self)
+            if name is None:
+                return
+            problem = line_name_problem(name.strip())
+            if not problem:
+                break
+            messagebox.showwarning(APP_TITLE, problem, parent=self)
         self.session.rename_line(i, name)
         self.lines_changed()
+
+    def on_bw_flag_change(self) -> None:
+        if self.session is None or self._setting:
+            return
+        if self.selected_line is None or self.selected_line >= len(self.session.lines):
+            self.bw_off_var.set(False)
+            messagebox.showinfo(APP_TITLE, "一覧から線を選んでください。")
+            return
+        self.session.set_line_flag(self.selected_line, int(self.bw_off_var.get()))
+        self.lines_changed()
+
+    # ---------- カウント線設定ファイル（Coord.json） ----------
+
+    def update_coord_widgets(self) -> None:
+        """カウント線設定ファイルの設定を画面に出す。"""
+        s = self.session
+        if s is None:
+            return
+        self._setting = True
+        for key, var in self.coord_vars.items():
+            var.set(getattr(s.coord, key))
+        self.model_track_var.set(s.coord.model_flag == MODEL_TRACK)
+        self.cam_off_var.set(bool(s.coord.cam_flag))
+        self._setting = False
+        self.coord_file_var.set(f"保存するファイル名: {s.coord_path.name}")
+
+    def _sync_coord(self) -> bool:
+        """画面に入力したカウント線設定ファイルの設定をセッションに反映する。変わったら True。"""
+        s = self.session
+        if s is None or self._setting:
+            return False
+        values = {key: var.get().strip() for key, var in self.coord_vars.items()}
+        values["model_flag"] = MODEL_TRACK if self.model_track_var.get() else MODEL_AREA
+        values["cam_flag"] = int(self.cam_off_var.get())
+        settings = CoordSettings.from_dict(values)
+        changed = settings != s.coord
+        if changed:
+            s.set_coord(settings)
+        self.coord_file_var.set(f"保存するファイル名: {s.coord_path.name}")
+        return changed
+
+    def on_coord_change(self) -> None:
+        if self._sync_coord():
+            self.schedule_save()
 
     def reverse_line(self) -> None:
         i = self._need_line()
@@ -1501,6 +1809,11 @@ class App(tk.Tk):
     def update_line_detail(self) -> None:
         """選んだカウント線の内訳（重複・信頼度が低い理由と直し方）を表示する。"""
         s = self.session
+        self._setting = True
+        has_line = s is not None and self.selected_line is not None and self.selected_line < len(s.lines)
+        self.bw_off_var.set(bool(has_line and s.lines[self.selected_line].bw_flag))
+        self._setting = False
+        self.update_coord_detail()
         if s is None or self.selected_line is None or self.selected_line >= len(s.evaluations):
             self.line_detail_var.set("線を選ぶと、信頼度の内訳と直し方を表示します。")
             return
@@ -1858,17 +2171,26 @@ class App(tk.Tk):
         if not s.lines:
             messagebox.showinfo(APP_TITLE, "カウント線がまだありません。④で線を引いてください。")
             return
+        self._sync_coord()
+        if not (s.coord.station and s.coord.camera):
+            messagebox.showinfo(APP_TITLE, "駅名とカメラ番号を入力してください（ファイル名 [駅名]_[カメラ番号]_Coord.json に使います）。")
+            return
+        problems = [f"{ln.label(i)}: {p}" for i, ln in enumerate(s.lines) if (p := line_name_problem(ln.label(i)))]
+        if problems and not messagebox.askokcancel(
+                APP_TITLE, "次のカウント線名称は要領書の決まりに合わないため、半角スペースと「,」を除き"
+                           f"{NAME_MAX}文字に切り詰めて書き出します。\n\n" + "\n".join(problems)):
+            return
         path = filedialog.asksaveasfilename(
-            title="カウント線を JSON に書き出す",
+            title="カウント線設定ファイルを書き出す",
             initialdir=str(s.dir),
-            initialfile=f"{Path(s.video_name).stem}_count_lines.json",
+            initialfile=s.coord_path.name,
             defaultextension=".json",
-            filetypes=[("JSON", "*.json")],
+            filetypes=[("カウント線設定ファイル", "*_Coord.json"), ("JSON", "*.json")],
         )
         if not path:
             return
         try:
-            s.export_lines(Path(path))
+            s.export_coord(Path(path))
             self.status_var.set(f"書き出しました: {path}")
         except Exception as e:
             messagebox.showerror(APP_TITLE, f"書き出しに失敗しました。\n\n{e}")
@@ -1877,8 +2199,9 @@ class App(tk.Tk):
         s = self.session
         if s is None:
             return
-        path = filedialog.askopenfilename(title="カウント線の JSON を読み込む", initialdir=str(s.dir),
-                                          filetypes=[("JSON", "*.json"), ("すべてのファイル", "*.*")])
+        path = filedialog.askopenfilename(title="カウント線設定ファイルを読み込む", initialdir=str(s.dir),
+                                          filetypes=[("カウント線設定ファイル", "*_Coord.json"), ("JSON", "*.json"),
+                                                     ("すべてのファイル", "*.*")])
         if not path:
             return
         replace = True
@@ -1898,6 +2221,7 @@ class App(tk.Tk):
         self.status_var.set(f"{len(s.lines)}本のカウント線を読み込みました。{note}")
         if note:
             messagebox.showinfo(APP_TITLE, note)
+        self.update_coord_widgets()
 
     def save_view_image(self) -> None:
         """いま表示している画像を保存する。"""
@@ -1936,6 +2260,8 @@ class App(tk.Tk):
             selected_line=self.selected_line if step == "lines" else None,
             highlight_track=self.selected_suspect if step == "review" else None,
             show_lines=step in ("suggest", "lines", "export"),
+            coord_preview=(self.selected_line, self.coord_item)
+            if step == "export" and self.selected_line is not None and self.selected_line < len(s.lines) else None,
         )
 
     def view_changed(self) -> None:
@@ -1983,12 +2309,15 @@ class App(tk.Tk):
         self.save_job = None
         if self.session is None:
             return
+        self._sync_coord()  # 入力欄から抜けずに閉じたときも、入力した駅名などを保存する
         try:
             self.session.save()
         except Exception as e:
             self.status_var.set(f"保存に失敗しました: {e}")
 
     def flush_save(self) -> None:
+        if self._sync_coord() and self.save_job is None:  # 入力欄から抜けずに次の動画へ進んだ・閉じた
+            self.save_now()
         if self.save_job is not None:
             self.after_cancel(self.save_job)
             self.save_now()
@@ -2010,7 +2339,7 @@ class App(tk.Tk):
             self.btn_video, self.btn_result, self.btn_batch, self.btn_folder, self.btn_folder2,
             self.btn_toggle_suspect, self.btn_sus_reset, self.btn_all_time,
             self.btn_detect, self.btn_add_area, self.btn_del_area, self.btn_suggest, self.btn_adopt, self.btn_flows,
-            self.btn_rename, self.btn_reverse, self.btn_delete, self.btn_clear,
+            self.btn_rename, self.btn_reverse, self.chk_bw_off, self.btn_delete, self.btn_clear,
             self.btn_export, self.btn_import, self.btn_save_view, self.btn_queue,
             self.btn_q_prev, self.btn_q_next, self.btn_q_end,
         ):

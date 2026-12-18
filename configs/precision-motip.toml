@@ -1,0 +1,14 @@
+device = "cuda:0"
+
+[end_to_end]
+backend = "mot_command"
+[end_to_end.assets]
+entry = "../scripts/run_motip.py"
+repo_config = "../repos/MOTIP/configs/r50_deformable_detr_motip_dancetrack.yaml"
+source_manifest = "../repos/MOTIP/SOURCE.json"
+weights = "../models/motip-dancetrack.pth"
+[end_to_end.options]
+argv = [
+  "{python}", "{entry}", "--video", "{video}", "--output", "{mot}",
+  "--repo-config", "{repo_config}", "--weights", "{weights}", "--device", "{device}"
+]

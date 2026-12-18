@@ -9,6 +9,58 @@ mp4 動画に映る人物を画像解析で追跡し、**足元の通り道（�
 - 足元の位置: 人物の枠の「下辺の中央」
 - GPU なしの Windows PC で動きます
 
+## 高精度解析（Ubuntu・オフライン）
+
+公開重みで人物検出、ID追跡、足元軌跡の補正を行い、CSV・JSON・重畳動画・画像を一括出力します。固定カメラの共通区間で補正前 HOTA が最も高かった **MMPedestron CrowdHuman＋OC-SORT** が高精度CLIの既定です。YOLO26x＋BoT-SORT、RF-DETR Large、ByteTrack、TrackTrack、End-to-End の MOTIP へ TOML で切り替えられます。
+
+[オフライン導入と GPU 条件](docs/offline-ubuntu.md) · [モデル調査と公式ベンチマーク](docs/model-selection.md) · [実装設計と拡張方法](docs/high-precision-design.md) · [固定カメラでの実測](docs/fixed-camera-benchmark.md) · [追加候補の実測](docs/expanded-model-benchmark.md) · [柱・通路の実測とカウント線への適用](docs/scene-layout.md) · [道路認識の設計案](docs/road-model-selection.md)
+
+`--mmpedestron` を指定して準備したオフラインバンドルのルートで、導入済みの仮想環境を有効化して実行します。MP4、AVI、MKV など、PyAV でデコードできる動画を扱います。複数ファイルや動画ディレクトリを渡せます。
+
+```bash
+bash scripts/run_ubuntu.sh analyze -o /results /videos/entrance.mp4 /videos/hall.mkv
+bash scripts/run_ubuntu.sh open /results/entrance
+```
+
+出力は `/results/entrance` や `/results/hall` に保存されます。`-o` の省略時は動画の隣の `<ファイル名>_precision` に保存します。起動スクリプトは NVIDIA CUDA が使えれば `cuda:0`、使えなければ CPU を選び、同じコマンドでカウント線候補まで生成します。候補は GUI で確認して採用できます。同じコマンドの再実行で推論チェックポイントを使用します。モデル、動画、設定を変更するときは新しい出力先を使うか、未編集の高精度結果に `--restart` を指定します。デバイスを固定するには `--device cpu` や `--device cuda:0` を加えます。
+
+| 出力 | 内容 |
+| --- | --- |
+| `tracks.csv` | 補正後の足元。既存の列構成 `track_id,frame,time_sec,foot_x,foot_y`、フレームは0始まり |
+| `trajectory.json` | IDごとの時系列。補正後の座標、実測時の元座標、`measured` / `interpolated`、raw ID、切断理由、誤追跡候補 |
+| `tracked_video.mp4` | 人物枠、ID、足元履歴を描いた全フレーム。元の解像度と表示時刻を維持、映像のみ |
+| `overlay.png` / `first_frame.png` | 全軌跡の静止画と元映像の先頭フレーム |
+| `meta.json` / `summary.csv` | 動画・設定・モデルのハッシュと ID ごとの集計 |
+| `analysis.log` | 実行・再開・エラーのログ |
+| `suggestions.json` / `suggestions.csv` / `suggestions.png` | 候補線の座標、推定通過人数、確認画像。該当する候補がある場合に CSV と画像も出力 |
+| `raw_tracks.csv` / `detections.csv` | 補正前の追跡観測と検出器出力。End-to-End は検出器単体の CSV を生成しません |
+| `raw_mot.txt` / `tracks_mot.txt` | 評価用 MOTChallenge 枠。補正後の MOT には実測枠のみ |
+| `.analysis/` | SQLite のチェックポイント、外部モデルのログと完走済み結果 |
+
+出力ファイルの選択は `output.files`、補間と平滑化は `trajectory`、検出・追跡しきい値は各 `options` で調整します。画像上の足元は検出枠の下辺中央です。高精度結果は GUI の「解析済みの結果を開く」から読み込めます。既存 CLI でも通過人数を計測できます。
+
+`--scene` 付きで作成したオフラインバンドルでは、固定カメラ映像の柱・通路を **OneFormer Swin-L（ADE20K）** で検知し、結果フォルダに `scene_layout.npz` と `scene_overlay.png` を保存します。GUI の「③ 候補」と既存 CLI は柱を避けて候補線を計算します。解析済みの結果には次のコマンドを使い、候補線を再計算します。
+
+```bash
+python -m foot_overlay.high_precision scene /results/entrance --video /videos/entrance.mp4 --device cuda:0
+python -m foot_overlay /results/entrance --suggest
+```
+
+```bash
+python -B -m foot_overlay /results/entrance --line 100,320,620,320
+```
+
+### 同一動画での比較
+
+```bash
+python -B -m foot_overlay.high_precision compare /videos/entrance.mp4 \
+    --config configs/precision-rfdetr.toml --config configs/precision-yolo.toml \
+    --config configs/precision-motip.toml \
+    --gt /annotations/entrance/gt.txt -o /results/comparison
+```
+
+`comparison.csv` / `comparison.json` に raw／補正後の HOTA、DetA、AssA、IDF1、MOTA、IDSW、および検出器の人物 AP・AP50・AR を出します。比率は 0～1（MOTA は負になる場合があります）。GT は同じ動画の MOTChallenge `gt.txt`（1始まりのフレーム・座標、person=1、flag=0 は対象外）です。単一動画の人物クラス評価で、MOTChallenge の公式ベンチマークに固有の distractor 除去は適用しません。GT を省くと件数・時間などの処理結果のみを出します。End-to-End の人物検出 AP は空欄です。
+
 ## 使い方（Windows）
 
 ### exe 版（おすすめ・オフラインPCで使える）
@@ -284,8 +336,11 @@ python -m venv .venv
 .venv/bin/python -m pytest
 ```
 
+Linux の高精度モードの回帰テストには [オフライン手順](docs/offline-ubuntu.md) の依存環境を使用します。開発用環境に `pytest==8.4.2` を導入し、リポジトリから `python -m pytest -q` を実行します。実モデルの検証は `scripts/smoke_test.sh` で行います。
+
 ```txt
 foot_overlay/
+  high_precision/  高精度 CLI、モデルアダプター、復元、補正、動画出力、比較
   app.py        アプリ画面（tkinter、手順 ①〜⑤ のステップ式）
   textdraw.py   画像への日本語の文字描画（線の名前など）
   tracking.py   動画の読み込みと YOLO + ByteTrack による全フレーム追跡

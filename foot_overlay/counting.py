@@ -7,9 +7,10 @@ IN と OUT を入れ替えたいときは、始点と終点を入れ替える（
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -27,14 +28,23 @@ class CountLine:
     x2: float
     y2: float
     name: str = ""  # 線の名前（例: 改札口）。空なら「L1」のように番号で呼ぶ
+    # 車イス・ベビーカカウント解析の対象(0)/対象外(1)。カウント線設定ファイルの flag に書く
+    bw_flag: int = 0
+    # カウント線設定ファイルの項目のうち、手で決めた値（coord.py の OVERRIDE_KEYS）。ない項目は自動で計算する
+    coord: dict = field(default_factory=dict)
 
     def label(self, index: int) -> str:
         """表示用の名前（名前がなければ L1, L2…）。"""
         return self.name or f"L{index + 1}"
 
     def reversed(self) -> "CountLine":
-        """始点と終点を入れ替えた線（IN と OUT が入れ替わる）。"""
-        return CountLine(self.x2, self.y2, self.x1, self.y1, self.name)
+        """始点と終点を入れ替えた線（IN と OUT が入れ替わる）。手で決めた矢印・向きも入れ替える。"""
+        return CountLine(self.x2, self.y2, self.x1, self.y1, self.name, self.bw_flag, _reversed_coord(self.coord))
+
+    def scaled(self, sx: float, sy: float) -> "CountLine":
+        """座標を sx, sy 倍した線（手で決めた座標も合わせる）。"""
+        return CountLine(self.x1 * sx, self.y1 * sy, self.x2 * sx, self.y2 * sy, self.name, self.bw_flag,
+                         _scaled_coord(self.coord, sx, sy))
 
     def in_direction(self) -> tuple[float, float]:
         """IN として数える移動の向き（単位ベクトル、画像の座標で y は下向き）。"""
@@ -62,6 +72,52 @@ class CountLine:
 
     def length(self) -> float:
         return float(np.hypot(*(self.p2 - self.p1)))
+
+
+_POINT_LISTS = ("line_ped", "cross_section", "in_arrow", "out_arrow")
+
+
+def _scaled_coord(coord: dict, sx: float, sy: float) -> dict:
+    out = copy.deepcopy(coord)
+    for key in _POINT_LISTS:
+        if key in out:
+            out[key] = [[round(x * sx), round(y * sy)] for x, y in out[key]]
+    if "area" in out:
+        out["area"] = [[[round(x * sx), round(y * sy)] for x, y in poly] for poly in out["area"]]
+    return out
+
+
+def _reversed_coord(coord: dict) -> dict:
+    """IN と OUT を入れ替えたときの、手で決めた値。
+
+    矢印は IN と OUT を入れ替える。count_dir は From/To（と dir_idc）を IN と OUT で入れ替える。
+    dir_idc は面積方式の線（line_ped）の向きが基準なので、line_ped が線と一緒に反転する（手で決めていない）
+    ときは反転後の向きで数え直し、line_ped を手で決めているときはそのまま入れ替える。
+    """
+    if not coord:
+        return {}  # 手で決めた値がない線は、反転後も自動の値で書く
+    out = copy.deepcopy(coord)
+    if out.pop("line_disp_swap", False) is False:
+        out["line_disp_swap"] = True  # 端点の入れ替えに合わせ、書き出す並びは元のまま
+    in_arrow, out_arrow = out.pop("in_arrow", None), out.pop("out_arrow", None)
+    if out_arrow is not None:
+        out["in_arrow"] = out_arrow
+    if in_arrow is not None:
+        out["out_arrow"] = in_arrow
+    dirs = out.get("count_dir")
+    if dirs and len(dirs) == 2:
+        a, b = dirs
+        ped_fixed = "line_ped" in out
+
+        def idc(other: dict) -> int:
+            value = int(other.get("dir_idc", 0))
+            return value if ped_fixed else 1 - value
+
+        out["count_dir"] = [
+            {**a, "dir_idc": idc(b), "from_area": b.get("from_area"), "to_area": b.get("to_area")},
+            {**b, "dir_idc": idc(a), "from_area": a.get("from_area"), "to_area": a.get("to_area")},
+        ]
+    return out
 
 
 @dataclass
@@ -282,7 +338,7 @@ def scale_lines(lines: list[CountLine], from_w: int, from_h: int, to_w: int, to_
     """画像の大きさが違う動画へ線を移すときに、座標を大きさの比で合わせる（名前と向きはそのまま）。"""
     sx = to_w / from_w if from_w else 1.0
     sy = to_h / from_h if from_h else 1.0
-    return [CountLine(ln.x1 * sx, ln.y1 * sy, ln.x2 * sx, ln.y2 * sy, ln.name) for ln in lines]
+    return [ln.scaled(sx, sy) for ln in lines]
 
 
 def import_lines_json(path: Path, width: int, height: int) -> tuple[list[CountLine], str]:

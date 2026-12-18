@@ -1,0 +1,26 @@
+device = "cpu"
+checkpoint_frames = 30
+
+[detector]
+backend = "yolo"
+[detector.assets]
+weights = "../models/yolo26n.pt"
+[detector.options]
+imgsz = 576
+confidence = 0.10
+iou = 0.65
+max_det = 300
+nms_free = true
+
+[tracker]
+backend = "ocsort"
+[tracker.options]
+track_low_thresh = 0.10
+track_high_thresh = 0.25
+new_track_thresh = 0.35
+buffer_sec = 2.0
+match_thresh = 0.8
+fuse_score = true
+delta_t = 3
+inertia = 0.2
+use_byte = true

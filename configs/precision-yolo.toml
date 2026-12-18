@@ -1,0 +1,20 @@
+# Recommended from the shared MOT17 fixed-camera windows in docs/fixed-camera-benchmark.md.
+device = "cuda:0"
+
+[detector]
+backend = "yolo"
+[detector.assets]
+weights = "../models/yolo26x.pt"
+[detector.options]
+imgsz = 1280
+confidence = 0.05
+iou = 0.65
+max_det = 500
+nms_free = false
+
+[tracker]
+backend = "botsort"
+[tracker.assets]
+reid = "../models/yolo26n-cls.pt"
+[tracker.options]
+gmc_method = "none"

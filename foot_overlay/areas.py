@@ -13,6 +13,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .scene_layout import PASSAGE, Mask
+
 AREA_KINDS = {
     "escalator": "エスカレーター",
     "stairs": "階段",
@@ -25,6 +27,7 @@ AREA_KINDS = {
 class Area:
     kind: str = "passage"
     polygon: list[list[float]] = field(default_factory=list)  # [[x, y], ...]
+    from_scene: bool = False
 
     @property
     def kind_label(self) -> str:
@@ -129,7 +132,22 @@ def load_areas(path: Path) -> list[Area]:
     if not path.is_file():
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
-    return [Area(kind=a.get("kind", "passage"), polygon=a.get("polygon", [])) for a in data.get("areas", [])]
+    return [Area(kind=a.get("kind", "passage"), polygon=a.get("polygon", []),
+                 from_scene=a.get("from_scene", False)) for a in data.get("areas", [])]
+
+
+def scene_areas(layout: Mask) -> list[Area]:
+    """Use each connected green surface as a candidate area."""
+    green = (layout == PASSAGE).astype(np.uint8)
+    contours, _ = cv2.findContours(green, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    result = []
+    for contour in sorted(contours, key=cv2.contourArea, reverse=True):
+        if cv2.contourArea(contour) < max(25, layout.size * 0.001):
+            break
+        polygon = cv2.approxPolyDP(contour, 1.0, True).reshape(-1, 2)
+        if len(polygon) >= 3:
+            result.append(Area(polygon=polygon.tolist(), from_scene=True))
+    return result
 
 
 def save_areas(path: Path, areas: list[Area]) -> None:

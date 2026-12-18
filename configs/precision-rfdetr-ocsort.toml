@@ -1,0 +1,23 @@
+device = "cuda:0"
+checkpoint_frames = 100
+
+[detector]
+backend = "rfdetr"
+[detector.assets]
+weights = "../models/rf-detr-large-2026.pth"
+[detector.options]
+variant = "large"
+confidence = 0.05
+
+[tracker]
+backend = "ocsort"
+[tracker.options]
+track_low_thresh = 0.05
+track_high_thresh = 0.25
+new_track_thresh = 0.35
+buffer_sec = 2.0
+match_thresh = 0.8
+fuse_score = true
+delta_t = 3
+inertia = 0.2
+use_byte = true
