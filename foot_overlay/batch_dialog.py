@@ -26,7 +26,8 @@ def _fmt_sec(sec: float) -> str:
 
 class BatchDialog(tk.Toplevel):
     def __init__(self, master, models: dict[str, str], default_model: str, line_width: int, open_folder, open_result,
-                 start_queue=None, details: dict[str, int] | None = None, default_detail: str | None = None):
+                 start_queue=None, details: dict[str, int] | None = None, default_detail: str | None = None,
+                 initial_inputs: list[Path] | None = None):
         super().__init__(master)
         self.title("一括処理 - 重畳画像をまとめて作成")
         self.geometry("820x600")
@@ -49,6 +50,11 @@ class BatchDialog(tk.Toplevel):
         self.running = False
 
         self._build(default_model, line_width)
+        if initial_inputs:
+            self._add_inputs(list(initial_inputs))
+            first = Path(initial_inputs[0])
+            base = first if first.is_dir() else first.parent
+            self.out_var.set(str(base / "重畳画像"))
         self.protocol("WM_DELETE_WINDOW", self.on_close)
         self.grab_set()  # 一括処理中にメイン画面で別の解析を始めないようにする
 

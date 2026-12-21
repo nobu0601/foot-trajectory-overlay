@@ -30,7 +30,7 @@ import cv2
 from PIL import Image, ImageTk
 
 from .areas import AREA_KINDS
-from .coord import (MODEL_AREA, MODEL_TRACK, NAME_MAX, CoordSettings, item_points, line_name_problem,
+from .coord import (convert_station, default_station_table, line_name_duplicates, load_station_table, MODEL_AREA, MODEL_TRACK, NAME_MAX, CoordSettings, item_points, line_name_problem,
                     parse_points)
 from .counting import CountLine
 from .drawing import filter_short_tracks
@@ -43,6 +43,8 @@ from .tracking import TrackingCancelled, open_video, track_video
 
 APP_TITLE = "足元軌跡カウントツール"
 VIDEO_TYPES = [("動画ファイル", "*.mp4 *.MP4 *.mov *.MOV *.avi *.AVI *.mkv *.MKV"), ("すべてのファイル", "*.*")]
+IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".bmp")
+IMAGE_TYPES = [("画像ファイル", "*.jpg *.jpeg *.png *.bmp *.JPG *.JPEG *.PNG"), ("すべてのファイル", "*.*")]
 MODELS = {
     "標準（速い）": "yolo11n.pt",
     "高精度（約3倍遅い）": "yolo11s.pt",
@@ -345,8 +347,12 @@ class App(tk.Tk):
         self.detail_var = tk.StringVar(value=next(iter(DETAILS)))
         self.detail_box = ttk.Combobox(row2, textvariable=self.detail_var, values=list(DETAILS), state="readonly", width=30)
         self.detail_box.pack(side=tk.LEFT, padx=6)
-        self.btn_video = ttk.Button(box, text="動画を選んで解析を始める…", style="Primary.TButton", command=self.choose_video)
+        self.btn_video = ttk.Button(box, text="動画を選んで解析を始める…（複数選ぶと一括処理）", style="Primary.TButton", command=self.choose_video)
         self.btn_video.pack(fill=tk.X)
+        self.btn_video_folder = ttk.Button(box, text="フォルダを選んで、中の動画をまとめて解析する…", command=self.choose_video_folder)
+        self.btn_video_folder.pack(fill=tk.X, pady=(6, 0))
+        self.btn_image = ttk.Button(box, text="静止画（カメラ画像）だけでカウント線を設定する…", command=self.choose_image)
+        self.btn_image.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(box, text="解析は全フレームで行います。長い動画は時間がかかります（進み具合は画面の下に出ます）。\n"
                             "人が混み合う・遠くの人が小さく映る動画は「細かく」にすると見逃しが減ります。",
                   style="Guide.TLabel", wraplength=350, justify=tk.LEFT).pack(anchor=tk.W, pady=(8, 0))
@@ -684,6 +690,10 @@ class App(tk.Tk):
         self.btn_export.pack(fill=tk.X)
         self.btn_import = ttk.Button(box, text="カウント線設定ファイルを読み込む…", command=self.import_json)
         self.btn_import.pack(fill=tk.X, pady=(6, 0))
+        self.btn_station = ttk.Button(box, text="駅名を英名に変換する（駅名変換表）…", command=self.convert_station_name)
+        self.btn_station.pack(fill=tk.X, pady=(6, 0))
+        self.btn_confirm = ttk.Button(box, text="確認用画像（CntIm・RoiIm・BwIm）を書き出す…", command=self.export_confirm_images)
+        self.btn_confirm.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(box, text="このツールの以前の count_lines.json も読み込めます。",
                   style="Guide.TLabel", wraplength=350, justify=tk.LEFT).pack(anchor=tk.W, pady=(4, 0))
 
@@ -962,9 +972,44 @@ class App(tk.Tk):
     # ================= 開く・解析 =================
 
     def choose_video(self) -> None:
-        path = filedialog.askopenfilename(title="解析する動画を選択", filetypes=VIDEO_TYPES)
+        """動画を選ぶ。1本ならそのまま解析し、複数なら一括処理の画面に渡す。"""
+        paths = filedialog.askopenfilenames(title="解析する動画を選択（複数選ぶと一括処理）", filetypes=VIDEO_TYPES)
+        if len(paths) == 1:
+            self.open_video(Path(paths[0]))
+        elif paths:
+            self.open_batch([Path(p) for p in paths])
+
+    def choose_image(self) -> None:
+        """静止画（[駅名]_[カメラ番号]_[カメラ名称].jpg）を開き、軌跡なしでカウント線だけ設定する。"""
+        path = filedialog.askopenfilename(title="カメラ画像を選択（駅名_カメラ番号_カメラ名称.jpg）", filetypes=IMAGE_TYPES)
         if path:
-            self.open_video(Path(path))
+            self.open_image(Path(path))
+
+    def open_image(self, image: Path) -> None:
+        from .session import read_image
+        from .tracking import TrackingResult
+
+        out_dir = result_dir_for(image)
+        if (out_dir / "tracks.csv").is_file():
+            if messagebox.askyesno(APP_TITLE, f"この画像の設定がすでにあります。\n{out_dir}\n\n「はい」: 前回の設定を開く\n「いいえ」: 最初からやり直す"):
+                self.load_result(out_dir)
+                self.show_step("lines")
+                return
+        try:
+            frame = read_image(image)
+            write_result(out_dir, image, TrackingResult(frame, 30.0, 1), {}, smooth=5, min_points=10)
+        except Exception as e:
+            messagebox.showerror(APP_TITLE, f"画像を開けませんでした。\n\n{e}")
+            return
+        self.load_result(out_dir)
+        self.show_step("lines")
+        self.status_var.set("静止画を開きました。④でカウント線を引き、⑤で保存してください（人数は数えません）。")
+
+    def choose_video_folder(self) -> None:
+        """フォルダを選び、中の動画（サブフォルダも）を一括処理する。"""
+        folder = filedialog.askdirectory(title="動画の入ったフォルダを選択（サブフォルダも対象）")
+        if folder:
+            self.open_batch([Path(folder)])
 
     def choose_result(self) -> None:
         path = filedialog.askdirectory(title="解析結果のフォルダ（動画名_overlay）を選択")
@@ -974,6 +1019,8 @@ class App(tk.Tk):
     def open_path(self, path: Path) -> None:
         if path.is_dir():
             self.load_result(path)
+        elif path.is_file() and path.suffix.lower() in IMAGE_EXTS:
+            self.open_image(path)
         elif path.is_file():
             self.open_video(path)
         else:
@@ -1185,14 +1232,14 @@ class App(tk.Tk):
             f"カウント線: {len(s.lines)}本"
         )
 
-    def open_batch(self) -> None:
-        """一括処理の画面を開く。"""
+    def open_batch(self, inputs: list[Path] | None = None) -> None:
+        """一括処理の画面を開く（inputs があれば、その動画・フォルダを最初から並べる）。"""
         from .batch_dialog import BatchDialog
 
         self.flush_save()
         width = self.session.line_width if self.session is not None else 1
         BatchDialog(self, MODELS, self.model_var.get(), width, open_in_file_manager, self.load_result, self.start_queue,
-                    details=DETAILS, default_detail=self.detail_var.get())
+                    details=DETAILS, default_detail=self.detail_var.get(), initial_inputs=inputs)
 
     # ================= 連続設定 =================
 
@@ -2175,6 +2222,10 @@ class App(tk.Tk):
         if not (s.coord.station and s.coord.camera):
             messagebox.showinfo(APP_TITLE, "駅名とカメラ番号を入力してください（ファイル名 [駅名]_[カメラ番号]_Coord.json に使います）。")
             return
+        dup = line_name_duplicates([ln.label(i) for i, ln in enumerate(s.lines)])
+        if dup:
+            messagebox.showwarning(APP_TITLE, dup)
+            return
         problems = [f"{ln.label(i)}: {p}" for i, ln in enumerate(s.lines) if (p := line_name_problem(ln.label(i)))]
         if problems and not messagebox.askokcancel(
                 APP_TITLE, "次のカウント線名称は要領書の決まりに合わないため、半角スペースと「,」を除き"
@@ -2194,6 +2245,53 @@ class App(tk.Tk):
             self.status_var.set(f"書き出しました: {path}")
         except Exception as e:
             messagebox.showerror(APP_TITLE, f"書き出しに失敗しました。\n\n{e}")
+
+    def convert_station_name(self) -> None:
+        """駅名変換表（StationNameTable.json）で、和名の駅名を英名にする。"""
+        s = self.session
+        if s is None:
+            return
+        self._sync_coord()
+        path = default_station_table()
+        if path is None:
+            chosen = filedialog.askopenfilename(title="駅名変換表（StationNameTable.json）を選択",
+                                                filetypes=[("JSON", "*.json"), ("すべてのファイル", "*.*")])
+            if not chosen:
+                return
+            path = Path(chosen)
+        try:
+            table = load_station_table(path)
+        except Exception as e:
+            messagebox.showerror(APP_TITLE, f"駅名変換表を読み込めませんでした。\n\n{e}")
+            return
+        new = convert_station(s.coord.station, table)
+        if new == s.coord.station:
+            messagebox.showinfo(APP_TITLE, f"「{s.coord.station}」は駅名変換表にありません。")
+            return
+        s.coord.station = new
+        self.update_coord_widgets()
+        self.schedule_save()
+        self.status_var.set(f"駅名を「{new}」にしました。")
+
+    def export_confirm_images(self) -> None:
+        """カウント線の確認用画像を、結果フォルダに書き出す。"""
+        s = self.session
+        if s is None:
+            return
+        if not s.lines:
+            messagebox.showinfo(APP_TITLE, "カウント線がまだありません。④で線を引いてください。")
+            return
+        problem = line_name_duplicates([ln.label(i) for i, ln in enumerate(s.lines)])
+        if problem:
+            messagebox.showwarning(APP_TITLE, problem)
+            return
+        self._sync_coord()
+        try:
+            files = s.write_confirm_images(s.dir)
+        except Exception as e:
+            messagebox.showerror(APP_TITLE, f"書き出せませんでした。\n\n{e}")
+            return
+        self.status_var.set(f"確認用画像を{len(files)}枚書き出しました: {s.dir}")
 
     def import_json(self) -> None:
         s = self.session
@@ -2336,11 +2434,11 @@ class App(tk.Tk):
         self.busy = busy
         state = ["disabled"] if busy else ["!disabled"]
         for w in (
-            self.btn_video, self.btn_result, self.btn_batch, self.btn_folder, self.btn_folder2,
+            self.btn_video, self.btn_video_folder, self.btn_image, self.btn_result, self.btn_batch, self.btn_folder, self.btn_folder2,
             self.btn_toggle_suspect, self.btn_sus_reset, self.btn_all_time,
             self.btn_detect, self.btn_add_area, self.btn_del_area, self.btn_suggest, self.btn_adopt, self.btn_flows,
             self.btn_rename, self.btn_reverse, self.chk_bw_off, self.btn_delete, self.btn_clear,
-            self.btn_export, self.btn_import, self.btn_save_view, self.btn_queue,
+            self.btn_export, self.btn_station, self.btn_confirm, self.btn_import, self.btn_save_view, self.btn_queue,
             self.btn_q_prev, self.btn_q_next, self.btn_q_end,
         ):
             w.state(state)

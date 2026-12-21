@@ -88,6 +88,36 @@ def parse_video_name(name: str) -> tuple[str, str, str]:
     return parts[0], parts[1], "_".join(rest)
 
 
+STATION_TABLE_NAME = "StationNameTable.json"
+
+
+def load_station_table(path: Path) -> dict[str, str]:
+    """駅名変換表（{"convert_list": [{"jpn": "渋谷駅", "eng": "shibuya"}, ...]}）を {和名: 英名} で返す。"""
+    data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    return {str(e["jpn"]): str(e["eng"]) for e in data.get("convert_list", []) if "jpn" in e and "eng" in e}
+
+
+def default_station_table() -> Path | None:
+    """既定の駅名変換表（実行場所・exe の隣・利用者ごとの設定フォルダの順に探す）。"""
+    import os
+    import sys
+
+    folders = [Path.cwd(), Path(sys.argv[0]).resolve().parent if sys.argv and sys.argv[0] else Path.cwd()]
+    if getattr(sys, "frozen", False):
+        folders.append(Path(sys.executable).parent)
+    if os.environ.get("LOCALAPPDATA"):
+        folders.append(Path(os.environ["LOCALAPPDATA"]) / "FootTrajectoryCounter")
+    for folder in folders:
+        if (folder / STATION_TABLE_NAME).is_file():
+            return folder / STATION_TABLE_NAME
+    return None
+
+
+def convert_station(station: str, table: dict[str, str] | None) -> str:
+    """和名の駅名を駅名変換表で英名にする（表になければそのまま）。"""
+    return (table or {}).get(station, station)
+
+
 def coord_filename(station: str, camera: str) -> str:
     parts = [_BAD_FILE_CHARS.sub("", p).strip() for p in (station, camera)]
     return "_".join(p for p in parts if p) or "camera"
@@ -107,6 +137,19 @@ def line_name_problem(name: str) -> str:
         return f"カウント線名称は{NAME_MAX}文字以内にしてください（いま {len(name)} 文字）。"
     if " " in name or "," in name:
         return "カウント線名称に半角スペースと「,」は使えません。"
+    return ""
+
+
+def line_name_duplicates(names: list[str]) -> str:
+    """カウント線名称の重複・空欄の理由を返す（問題がなければ空）。"""
+    seen: set[str] = set()
+    for name in names:
+        n = name.strip()
+        if not n:
+            return "カウント線の名称に空白文字のみが設定されています。"
+        if n in seen:
+            return "カウント線の名称に重複があります。"
+        seen.add(n)
     return ""
 
 

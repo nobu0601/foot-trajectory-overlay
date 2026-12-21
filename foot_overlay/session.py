@@ -441,6 +441,39 @@ class Session:
     def export_lines(self, path: Path) -> None:
         export_lines_json(path, self.lines, self.width, self.height, self.video_name)
 
+    def write_confirm_images(self, folder: Path) -> list[Path]:
+        """カウント線の確認用画像を書き出す。
+
+        [ファイル名]_CntIm.jpg（カウント線の確認）・[ファイル名]_RoiIm.jpg（エリアと断面の確認）・
+        [ファイル名]_BwIm1.jpg …（線ごと。車イス・ベビーカ解析の対象外の線は印を付ける）。
+        """
+        folder.mkdir(parents=True, exist_ok=True)
+        base = self.coord.filename
+        shown = self.show_areas
+        self.show_areas = False
+        written: list[Path] = []
+        try:
+            def put(name: str, img: np.ndarray) -> None:
+                path = folder / name
+                save_image(path, img)
+                written.append(path)
+
+            put(f"{base}_CntIm.jpg", self.render(show_lines=True))
+            roi = self.render(show_lines=True)
+            for i in range(len(self.lines)):
+                draw_coord_preview(roi, self.coord_values(i), self.scale, None)
+            for i, line in enumerate(self.lines):
+                draw_count_line(roi, line, line.label(i), line_color(i), max(2, round(3 * self.scale)), self.scale)
+            put(f"{base}_RoiIm.jpg", roi)
+            for i, line in enumerate(self.lines):
+                img = self.render(show_lines=True, selected_line=i, coord_preview=(i, None))
+                if line.bw_flag:
+                    cv2.putText(img, "BW OFF", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2, cv2.LINE_AA)
+                put(f"{base}_BwIm{i + 1}.jpg", img)
+        finally:
+            self.show_areas = shown
+        return written
+
     def export_coord(self, path: Path) -> None:
         write_coord(path, self.lines, self.width, self.height, self.coord)
 

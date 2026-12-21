@@ -248,3 +248,27 @@ def test_override_validation_and_reverse():
     assert r.coord["out_arrow"] == [[1, 1], [2, 2]] and "in_arrow" not in r.coord
     assert CountLine(0, 0, 10, 10).reversed().coord == {}
     assert ln.scaled(2, 2).coord["in_arrow"] == [[2, 2], [4, 4]]
+
+
+def test_station_table_and_duplicates(tmp_path):
+    from foot_overlay.coord import convert_station, line_name_duplicates, load_station_table
+    f = tmp_path / "t.json"
+    f.write_text('{"convert_list":[{"jpn":"渋谷駅","eng":"shibuya"}]}', encoding="utf-8")
+    table = load_station_table(f)
+    assert convert_station("渋谷駅", table) == "shibuya" and convert_station("池袋", table) == "池袋"
+    assert line_name_duplicates(["a", "b"]) == ""
+    assert "重複" in line_name_duplicates(["a", "a"]) and "空白" in line_name_duplicates(["a", " "])
+
+
+def test_confirm_images_and_still_image(tmp_path):
+    import numpy as np
+    from foot_overlay.counting import CountLine
+    from foot_overlay.session import Session, write_result
+    from foot_overlay.tracking import TrackingResult
+    out = tmp_path / "赤坂見附駅_M213_半ES2_overlay"
+    write_result(out, tmp_path / "赤坂見附駅_M213_半ES2.jpg", TrackingResult(np.full((480, 640, 3), 90, np.uint8), 30.0, 1), {}, 5, 10)
+    s = Session(out)
+    s.add_line(CountLine(100, 240, 500, 240, "L1"))
+    files = s.write_confirm_images(tmp_path / "o")
+    assert sorted(p.name for p in files) == ["赤坂見附駅_M213_BwIm1.jpg", "赤坂見附駅_M213_CntIm.jpg", "赤坂見附駅_M213_RoiIm.jpg"]
+    assert all(p.stat().st_size > 0 for p in files)
