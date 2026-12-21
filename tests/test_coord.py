@@ -270,5 +270,6 @@ def test_confirm_images_and_still_image(tmp_path):
     s = Session(out)
     s.add_line(CountLine(100, 240, 500, 240, "L1"))
     files = s.write_confirm_images(tmp_path / "o")
-    assert sorted(p.name for p in files) == ["赤坂見附駅_M213_BwIm1.jpg", "赤坂見附駅_M213_CntIm.jpg", "赤坂見附駅_M213_RoiIm.jpg"]
+    assert sorted(p.name for p in files) == sorted(["赤坂見附駅_M213_Coord.json", "赤坂見附駅_M213_RoiIm.jpg", "赤坂見附駅_M213_半ES2_CntIm.jpg", "赤坂見附駅_M213_BwIm1.jpg"])
     assert all(p.stat().st_size > 0 for p in files)
+    assert s.confirm_dir() == tmp_path / "赤坂見附駅_M213_半ES2"

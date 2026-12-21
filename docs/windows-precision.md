@@ -32,5 +32,7 @@ count_dir（dir_caption・dir_name・dir_idc・from_area・to_area）、flag、�
   解析なしで④⑤だけ使います（人数は数えません）。
 - ⑤の「駅名を英名に変換する」は `StationNameTable.json`（`{"convert_list": [{"jpn","eng"}]}`）を使います。
   実行場所・exe の隣・`%LOCALAPPDATA%\FootTrajectoryCounter` の順に探し、なければ選んでもらいます。
-- ⑤の「確認用画像を書き出す」は `[駅名]_[カメラ番号]_CntIm.jpg`・`_RoiIm.jpg`・`_BwIm<線番号>.jpg` を結果フォルダに作ります。
+- ⑤の「参照ツールと同じ形式で書き出す」は、GUI_openCV（CountLineSettingDLL）と同じ見た目・名前で、元の動画・画像の隣の「ファイル名」フォルダに
+  `[駅名]_[カメラ番号]_Coord.json`・`[駅名]_[カメラ番号]_RoiIm.jpg`・`[ファイル名]_CntIm.jpg`・`[駅名]_[カメラ番号]_BwIm<線番号>.jpg` を作ります。
+  表示は `Config.json`（disp_ratio・padding_ratio・draw_bw_flag・in/out_arrow_caption）に従い、なければ 100/20/1/①/② です。
 - カウント線の名称が重複・空欄のときは、書き出しと確認用画像の出力を止めます。

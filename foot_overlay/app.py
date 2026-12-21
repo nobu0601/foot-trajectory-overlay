@@ -692,7 +692,7 @@ class App(tk.Tk):
         self.btn_import.pack(fill=tk.X, pady=(6, 0))
         self.btn_station = ttk.Button(box, text="駅名を英名に変換する（駅名変換表）…", command=self.convert_station_name)
         self.btn_station.pack(fill=tk.X, pady=(6, 0))
-        self.btn_confirm = ttk.Button(box, text="確認用画像（CntIm・RoiIm・BwIm）を書き出す…", command=self.export_confirm_images)
+        self.btn_confirm = ttk.Button(box, text="参照ツールと同じ形式で書き出す（Coord・RoiIm・CntIm・BwIm）", command=self.export_confirm_images)
         self.btn_confirm.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(box, text="このツールの以前の count_lines.json も読み込めます。",
                   style="Guide.TLabel", wraplength=350, justify=tk.LEFT).pack(anchor=tk.W, pady=(4, 0))
@@ -2274,7 +2274,7 @@ class App(tk.Tk):
         self.status_var.set(f"駅名を「{new}」にしました。")
 
     def export_confirm_images(self) -> None:
-        """カウント線の確認用画像を、結果フォルダに書き出す。"""
+        """参照ツール（GUI_openCV）と同じ形式で、設定ファイルと確認用画像を元の動画・画像の隣の「ファイル名」フォルダに書き出す。"""
         s = self.session
         if s is None:
             return
@@ -2291,7 +2291,7 @@ class App(tk.Tk):
         except Exception as e:
             messagebox.showerror(APP_TITLE, f"書き出せませんでした。\n\n{e}")
             return
-        self.status_var.set(f"確認用画像を{len(files)}枚書き出しました: {s.dir}")
+        self.status_var.set(f"{len(files)}ファイルを書き出しました: {files[0].parent}")
 
     def import_json(self) -> None:
         s = self.session

@@ -441,37 +441,39 @@ class Session:
     def export_lines(self, path: Path) -> None:
         export_lines_json(path, self.lines, self.width, self.height, self.video_name)
 
-    def write_confirm_images(self, folder: Path) -> list[Path]:
-        """カウント線の確認用画像を書き出す。
+    def confirm_dir(self) -> Path:
+        """確認用画像・設定ファイルの出力フォルダ（参照ツールと同じく、元の動画・画像と同じ場所の「ファイル名」フォルダ）。"""
+        return self.dir.parent / Path(self.video_name).stem
 
-        [ファイル名]_CntIm.jpg（カウント線の確認）・[ファイル名]_RoiIm.jpg（エリアと断面の確認）・
-        [ファイル名]_BwIm1.jpg …（線ごと。車イス・ベビーカ解析の対象外の線は印を付ける）。
+    def write_confirm_images(self, folder: Path | None = None, with_coord: bool = True) -> list[Path]:
+        """参照ツール（GUI_openCV）と同じ確認用画像とカウント線設定ファイルを書き出す。
+
+        [接頭語]_Coord.json・[接頭語]_RoiIm.jpg・[動画名]_CntIm.jpg・[接頭語]_BwIm<線番号>.jpg
+        （接頭語 = [駅名]_[カメラ番号]）。
         """
-        folder.mkdir(parents=True, exist_ok=True)
-        base = self.coord.filename
-        shown = self.show_areas
-        self.show_areas = False
-        written: list[Path] = []
-        try:
-            def put(name: str, img: np.ndarray) -> None:
-                path = folder / name
-                save_image(path, img)
-                written.append(path)
+        from .refimage import draw_reference, load_ref_config, save_jpeg
 
-            put(f"{base}_CntIm.jpg", self.render(show_lines=True))
-            roi = self.render(show_lines=True)
-            for i in range(len(self.lines)):
-                draw_coord_preview(roi, self.coord_values(i), self.scale, None)
-            for i, line in enumerate(self.lines):
-                draw_count_line(roi, line, line.label(i), line_color(i), max(2, round(3 * self.scale)), self.scale)
-            put(f"{base}_RoiIm.jpg", roi)
-            for i, line in enumerate(self.lines):
-                img = self.render(show_lines=True, selected_line=i, coord_preview=(i, None))
-                if line.bw_flag:
-                    cv2.putText(img, "BW OFF", (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 0, 255), 2, cv2.LINE_AA)
-                put(f"{base}_BwIm{i + 1}.jpg", img)
-        finally:
-            self.show_areas = shown
+        folder = folder or self.confirm_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        prefix = self.coord.filename
+        cfg = load_ref_config([self.dir.parent, folder])
+        lines = [{"name": ln.label(i), "bw_flag": ln.bw_flag, "values": self.coord_values(i)}
+                 for i, ln in enumerate(self.lines)]
+        shown = f"{Path(self.video_name).stem}.jpg" if Path(self.video_name).suffix.lower() not in (".jpg", ".jpeg") else self.video_name
+        written: list[Path] = []
+
+        def put(name: str, img: np.ndarray) -> None:
+            path = folder / name
+            save_jpeg(path, img)
+            written.append(path)
+
+        if with_coord:
+            self.export_coord(folder / (prefix + COORD_SUFFIX))
+            written.append(folder / (prefix + COORD_SUFFIX))
+        put(f"{prefix}_RoiIm.jpg", draw_reference(self.first_frame, lines, cfg, 0, shown))
+        put(f"{Path(self.video_name).stem}_CntIm.jpg", draw_reference(self.first_frame, lines, cfg, 1, shown))
+        for i in range(len(lines)):
+            put(f"{prefix}_BwIm{i + 1}.jpg", draw_reference(self.first_frame, lines, cfg, 3, shown, only=i))
         return written
 
     def export_coord(self, path: Path) -> None:
